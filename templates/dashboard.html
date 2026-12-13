@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - CodeArena</title>
+</head>
+<body>
+    <main>
+        <h1>Dashboard</h1>
+        <p>Welcome, {{ username }}!</p>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <ul>
+                    {% for message in messages %}
+                        <li>{{ message }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+
+        {% if dashboard_data %}
+            <h2>User Statistics</h2>
+            <p>Username: {{ username }}</p>
+            <p>Current level: {{ dashboard_data.current_level }}</p>
+            <p>Total XP: {{ dashboard_data.total_xp }}</p>
+            <p>Player rank: {{ dashboard_data.player_rank }}</p>
+            <p>Total wins: {{ dashboard_data.wins }}</p>
+            <p>Total losses: {{ dashboard_data.losses }}</p>
+            <p>Total draws: {{ dashboard_data.draws }}</p>
+        {% endif %}
+
+        <nav>
+            <a href="{{ url_for('profile') }}">Profile</a>
+            <a href="{{ url_for('learning') }}">Self-learning</a>
+            <a href="{{ url_for('levels') }}">Levels</a>
+            <a href="{{ url_for('battle') }}">Battle</a>
+            <a href="{{ url_for('leaderboard') }}">Leaderboard</a>
+            <a href="{{ url_for('friends') }}">Friends</a>
+            <a href="{{ url_for('history') }}">History</a>
+        </nav>
+
+        <form action="{{ url_for('logout') }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit">Logout</button>
+        </form>
+    </main>
+</body>
+</html>

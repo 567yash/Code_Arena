@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coding - CodeArena</title>
+</head>
+<body>
+    <main>
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <ul>
+                    {% for message in messages %}
+                        <li>{{ message }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+
+        {% if level %}
+            <h1>Level {{ level[1] }} - {{ level[2] }}</h1>
+            <p>Difficulty: {{ level[3] }}</p>
+
+            <h2>Lessons</h2>
+            {% if lessons %}
+                {% for lesson in lessons %}
+                    <section>
+                        <h3>{{ lesson[0] }}</h3>
+                        <p>{{ lesson[1] }}</p>
+                        {% if lesson[2] %}
+                            <pre><code>{{ lesson[2] }}</code></pre>
+                        {% endif %}
+                    </section>
+                {% endfor %}
+            {% else %}
+                <p>No lessons are available for this level.</p>
+            {% endif %}
+
+            <h2>Coding Problems</h2>
+            {% if problems %}
+                {% for problem in problems %}
+                    <section>
+                        <h3>{{ problem[1] }}</h3>
+                        <p>{{ problem[2] }}</p>
+                        <p><strong>Input format:</strong> {{ problem[3] }}</p>
+                        <p><strong>Output format:</strong> {{ problem[4] }}</p>
+                        <p><strong>Constraints:</strong> {{ problem[5] }}</p>
+
+                        {% set problem_index = loop.index0 %}
+                        {% if test_cases[problem_index] %}
+                            <h4>Sample cases</h4>
+                            {% for test_case in test_cases[problem_index] %}
+                                <p>Sample input:</p>
+                                <pre><code>{{ test_case[0] }}</code></pre>
+                                <p>Expected output:</p>
+                                <pre><code>{{ test_case[1] }}</code></pre>
+                            {% endfor %}
+                        {% else %}
+                            <p>No visible sample test cases are available.</p>
+                        {% endif %}
+
+                        <section>
+                            <h4>Code Editor</h4>
+                            <p>Language: Python</p>
+
+                            <form action="{{ url_for('run_code') }}" method="post">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="level_id" value="{{ level[0] }}">
+                                <input type="hidden" name="problem_id" value="{{ problem[0] }}">
+
+                                <label for="code_{{ problem[0] }}">Python code</label>
+                                <textarea id="code_{{ problem[0] }}" name="code" rows="12">{{ problem[6] or "" }}</textarea>
+
+                                <label for="custom_input_{{ problem[0] }}">Custom input</label>
+                                <textarea id="custom_input_{{ problem[0] }}" name="custom_input" rows="4"></textarea>
+
+                                <div>
+                                    <button type="submit">Run Code</button>
+                                    <button type="submit" formaction="{{ url_for('submit_code') }}">Submit Code</button>
+                                </div>
+                            </form>
+                        </section>
+                    </section>
+                {% endfor %}
+            {% else %}
+                <p>No coding questions are available for this level.</p>
+            {% endif %}
+        {% endif %}
+
+        {% set run_code_result = session.pop('run_code_result', none) %}
+        {% if run_code_result %}
+            <h2>Output</h2>
+            <p><strong>Status:</strong> {{ run_code_result.status }}</p>
+            {% if run_code_result.output %}
+                <pre>{{ run_code_result.output }}</pre>
+            {% endif %}
+            {% if run_code_result.compile_output %}
+                <h3>Syntax or Compilation Output</h3>
+                <pre>{{ run_code_result.compile_output }}</pre>
+            {% endif %}
+            {% if run_code_result.stderr %}
+                <h3>Runtime Error</h3>
+                <pre>{{ run_code_result.stderr }}</pre>
+            {% endif %}
+        {% endif %}
+
+        {% set submission_result = session.pop('submission_result', none) %}
+        {% if submission_result %}
+            <h2>Submission Result</h2>
+            <p><strong>Status:</strong> {{ submission_result.status }}</p>
+            <p><strong>Passed test cases:</strong> {{ submission_result.passed }} / {{ submission_result.total }}</p>
+            <p><strong>Attempt:</strong> {{ submission_result.attempt }}</p>
+        {% endif %}
+
+        <p><a href="{{ url_for('levels') }}">Back to Levels</a></p>
+    </main>
+</body>
+</html>

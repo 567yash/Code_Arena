@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Levels - CodeArena</title>
+</head>
+<body>
+    <main>
+        <h1>Levels</h1>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <ul>
+                    {% for message in messages %}
+                        <li>{{ message }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+
+        {% if levels_data %}
+            {% for level in levels_data %}
+                <section>
+                    <h2>Level {{ level[1] }} - {{ level[2] }}</h2>
+                    <p>Difficulty: {{ level[3] }}</p>
+                    <p>Time limit: {{ level[4] }} seconds</p>
+                    <p>Status: {{ level[5] }}</p>
+
+                    {% if level[5] == "Unlocked" %}
+                        <a href="{{ url_for('coding', level_id=level[0]) }}">Start</a>
+                    {% elif level[5] == "Completed" %}
+                        <a href="{{ url_for('coding', level_id=level[0]) }}">Practice</a>
+                    {% endif %}
+                </section>
+            {% endfor %}
+        {% else %}
+            <p>No levels are available.</p>
+        {% endif %}
+
+        <p><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
+    </main>
+</body>
+</html>

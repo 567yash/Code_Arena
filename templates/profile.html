@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Profile - CodeArena</title>
+</head>
+<body>
+    <main>
+        <h1>Profile</h1>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <ul>
+                    {% for message in messages %}
+                        <li>{{ message }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+
+        {% if profile_data %}
+            <p>Full name: {{ profile_data.name }}</p>
+            <p>Username: {{ profile_data.username }}</p>
+            <p>Email: {{ profile_data.email }}</p>
+            <p>Account creation date: {{ profile_data.created_at }}</p>
+            <p>Current level: {{ profile_data.current_level }}</p>
+            <p>Player rank: {{ profile_data.player_rank }}</p>
+            <p>Total XP: {{ profile_data.total_xp }}</p>
+            <p>Wins: {{ profile_data.wins }}</p>
+            <p>Losses: {{ profile_data.losses }}</p>
+            <p>Draws: {{ profile_data.draws }}</p>
+        {% endif %}
+
+        <p><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
+    </main>
+</body>
+</html>

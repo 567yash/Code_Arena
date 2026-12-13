@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Self-learning - CodeArena</title>
+</head>
+<body>
+    <main>
+        <h1>Self-learning</h1>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <ul>
+                    {% for message in messages %}
+                        <li>{{ message }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+
+        {% if learning_levels %}
+            <ul>
+                {% for level in learning_levels %}
+                    <li>Level {{ level[1] }} - {{ level[2] }} ({{ level[3] }})</li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p>No learning levels are available.</p>
+        {% endif %}
+
+        <p><a href="{{ url_for('levels') }}">View Levels</a></p>
+        <p><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
+    </main>
+</body>
+</html>
