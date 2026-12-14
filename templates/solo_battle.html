@@ -129,6 +129,7 @@
 
         <p><a href="{{ url_for('battle') }}">Back to Battles</a></p>
     </main>
+    <script id="achievement-notifications" type="application/json">{{ achievement_notifications|default([])|tojson }}</script>
     <script src="{{ url_for('static', filename='js/script.js') }}"></script>
 </body>
 </html>

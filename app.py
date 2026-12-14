@@ -28,12 +28,37 @@ app.config["SECRET_KEY"] = secret_key
 CSRFProtect(app)
 
 
+@app.context_processor
+def achievement_notification_context():
+    notifications = session.pop("achievement_notifications", []) if "user_id" in session else []
+    return {"achievement_notifications": notifications}
+
+
 @app.before_request
 def sweep_expired_battles():
     if "user_id" not in session:
         return None
     if request.endpoint in ("static",):
         return None
+
+    if "achievement_seen_ids" not in session:
+        db = get_db()
+        cursor = db.cursor()
+        try:
+            cursor.execute(
+                "SELECT achievement_id "
+                "FROM user_achievements "
+                "WHERE user_id = %s",
+                (session["user_id"],)
+            )
+            session["achievement_seen_ids"] = [
+                int(row[0]) for row in cursor.fetchall()
+            ]
+        except Exception:
+            session["achievement_seen_ids"] = []
+        finally:
+            cursor.close()
+            db.close()
 
     db = get_db()
     cursor = db.cursor()
@@ -82,6 +107,21 @@ def recover_abandoned_pending_submissions():
             "UNIX_TIMESTAMP(m.start_time) + COALESCE(l.time_limit, 300) + 60"
         )
         db.commit()
+        cursor.execute(
+            "DELETE s "
+            "FROM submissions s "
+            "JOIN matches m ON m.id = s.match_id "
+            "JOIN problems p ON p.id = m.problem_id "
+            "JOIN levels l ON l.id = p.level_id "
+            "WHERE s.status = 'Pending' "
+            "AND m.match_type = '2v2' "
+            "AND m.status = 'Active' "
+            "AND UNIX_TIMESTAMP(s.submitted_at) <= "
+            "UNIX_TIMESTAMP(m.start_time) + COALESCE(l.time_limit, 300) "
+            "AND UNIX_TIMESTAMP(NOW()) >= "
+            "UNIX_TIMESTAMP(m.start_time) + COALESCE(l.time_limit, 300) + 60"
+        )
+        db.commit()
         return cursor.rowcount
     except Exception:
         db.rollback()
@@ -102,7 +142,7 @@ def sweep_expired_1v1_matches():
             "FROM matches m "
             "JOIN problems p ON p.id = m.problem_id "
             "JOIN levels l ON l.id = p.level_id "
-            "WHERE m.match_type = '1v1' "
+            "WHERE m.match_type IN ('1v1', '2v2') "
             "AND m.status = 'Active' "
             "AND m.start_time IS NOT NULL "
             "AND UNIX_TIMESTAMP(NOW()) >= "
@@ -566,6 +606,12 @@ def submit_code():
                                     (next_level[0], session["user_id"])
                                 )
 
+        newly_unlocked = check_and_unlock_achievements(
+            cursor,
+            session["user_id"]
+        )
+        queue_achievement_notifications(session["user_id"], newly_unlocked)
+
         failed_attempts = 0
         if submission_status != "Accepted":
             cursor.execute(
@@ -725,8 +771,8 @@ def register():
         password_hash = generate_password_hash(password)
 
         cursor.execute(
-            "INSERT INTO users (name, username, email, password_hash) "
-            "VALUES (%s, %s, %s, %s)",
+            "INSERT INTO users (name, username, email, password_hash, role) "
+            "VALUES (%s, %s, %s, %s, 'user')",
             (name, username, email, password_hash)
         )
         user_id = cursor.lastrowid
@@ -800,7 +846,9 @@ def db_test():
     
 @app.route("/")
 def index():
-    return render_template("index.html")
+    if "user_id" not in session:
+        return redirect(url_for("register"))
+    return redirect(url_for("dashboard"))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -858,7 +906,7 @@ def dashboard():
         db = get_db()
         cursor = db.cursor()
         cursor.execute(
-            "SELECT u.username, l.level_number, s.total_xp, s.player_rank, "
+            "SELECT u.username, u.role, l.level_number, s.total_xp, s.player_rank, "
             "s.wins, s.losses, s.draws "
             "FROM users u "
             "JOIN user_stats s ON s.user_id = u.id "
@@ -873,20 +921,22 @@ def dashboard():
             return render_template(
                 "dashboard.html",
                 username=session["username"],
-                dashboard_data=None
+                dashboard_data=None,
+                is_admin=False
             )
 
         return render_template(
             "dashboard.html",
             username=dashboard_data[0],
             dashboard_data={
-                "current_level": dashboard_data[1],
-                "total_xp": dashboard_data[2],
-                "player_rank": dashboard_data[3],
-                "wins": dashboard_data[4],
-                "losses": dashboard_data[5],
-                "draws": dashboard_data[6]
-            }
+                "current_level": dashboard_data[2],
+                "total_xp": dashboard_data[3],
+                "player_rank": dashboard_data[4],
+                "wins": dashboard_data[5],
+                "losses": dashboard_data[6],
+                "draws": dashboard_data[7]
+            },
+            is_admin=(dashboard_data[1] == "admin")
         )
 
     except Exception:
@@ -894,7 +944,8 @@ def dashboard():
         return render_template(
             "dashboard.html",
             username=session["username"],
-            dashboard_data=None
+            dashboard_data=None,
+            is_admin=False
         )
 
     finally:
@@ -908,6 +959,245 @@ def dashboard():
 def logout():
     session.clear()
     return redirect(url_for("login"))
+
+
+def check_and_unlock_achievements(cursor, user_id):
+    cursor.execute(
+        "SELECT id, title, description, required_value "
+        "FROM achievements "
+        "ORDER BY id"
+    )
+    achievements = cursor.fetchall()
+
+    cursor.execute(
+        "SELECT COUNT(DISTINCT problem_id) "
+        "FROM submissions "
+        "WHERE user_id = %s AND status = 'Accepted'",
+        (user_id,)
+    )
+    solved_problem_count = int(cursor.fetchone()[0] or 0)
+
+    cursor.execute(
+        "SELECT COUNT(DISTINCT level_id) "
+        "FROM user_progress "
+        "WHERE user_id = %s AND status = 'Completed'",
+        (user_id,)
+    )
+    completed_level_count = int(cursor.fetchone()[0] or 0)
+
+    cursor.execute(
+        "SELECT COUNT(*) "
+        "FROM match_players mp "
+        "JOIN matches m ON m.id = mp.match_id "
+        "WHERE mp.user_id = %s "
+        "AND mp.result = 'Win' "
+        "AND m.status = 'Completed' "
+        "AND m.match_type = '1v1'",
+        (user_id,)
+    )
+    battle_victory_count = int(cursor.fetchone()[0] or 0)
+
+    cursor.execute(
+        "SELECT COUNT(*) "
+        "FROM match_players mp "
+        "JOIN matches m ON m.id = mp.match_id "
+        "WHERE mp.user_id = %s "
+        "AND mp.result = 'Win' "
+        "AND m.status = 'Completed' "
+        "AND m.match_type = '2v2'",
+        (user_id,)
+    )
+    team_victory_count = int(cursor.fetchone()[0] or 0)
+
+    cursor.execute(
+        "SELECT COUNT(DISTINCT game_id) "
+        "FROM mind_game_attempts "
+        "WHERE user_id = %s AND is_correct = 1",
+        (user_id,)
+    )
+    completed_mind_game_count = int(cursor.fetchone()[0] or 0)
+
+    cursor.execute(
+        "SELECT total_xp FROM user_stats WHERE user_id = %s",
+        (user_id,)
+    )
+    xp_row = cursor.fetchone()
+    total_xp = int(xp_row[0] or 0) if xp_row else 0
+
+    newly_unlocked = []
+    for achievement_id, title, description, required_value in achievements:
+        required_value = int(required_value or 0)
+        text = ("%s %s" % (title or "", description or "")).lower()
+
+        if "mind" in text or "brain" in text or "game" in text:
+            actual_value = completed_mind_game_count
+        elif "team" in text and ("win" in text or "victory" in text or "batt" in text):
+            actual_value = team_victory_count
+        elif "level" in text or "learning" in text:
+            actual_value = completed_level_count
+        elif "xp" in text or "experience" in text:
+            actual_value = total_xp
+        elif "solve" in text or "coding problem" in text or "code " in text:
+            actual_value = solved_problem_count
+        elif "win" in text or "victory" in text or "batt" in text:
+            actual_value = battle_victory_count
+        else:
+            continue
+
+        if actual_value >= required_value:
+            cursor.execute(
+                "INSERT IGNORE INTO user_achievements "
+                "(user_id, achievement_id, earned_at) "
+                "VALUES (%s, %s, NOW())",
+                (user_id, achievement_id)
+            )
+            if cursor.rowcount == 1:
+                newly_unlocked.append({
+                    "id": achievement_id,
+                    "title": title,
+                    "description": description
+                })
+    return newly_unlocked
+
+
+def get_achievement_progress(cursor, user_id):
+    cursor.execute(
+        "SELECT COUNT(DISTINCT problem_id) "
+        "FROM submissions "
+        "WHERE user_id = %s AND status = 'Accepted'",
+        (user_id,)
+    )
+    solved_problem_count = int(cursor.fetchone()[0] or 0)
+
+    cursor.execute(
+        "SELECT COUNT(DISTINCT level_id) "
+        "FROM user_progress "
+        "WHERE user_id = %s AND status = 'Completed'",
+        (user_id,)
+    )
+    completed_level_count = int(cursor.fetchone()[0] or 0)
+
+    cursor.execute(
+        "SELECT COUNT(*) "
+        "FROM match_players mp JOIN matches m ON m.id = mp.match_id "
+        "WHERE mp.user_id = %s AND mp.result = 'Win' "
+        "AND m.status = 'Completed' AND m.match_type = '1v1'",
+        (user_id,)
+    )
+    battle_victory_count = int(cursor.fetchone()[0] or 0)
+
+    cursor.execute(
+        "SELECT COUNT(*) "
+        "FROM match_players mp JOIN matches m ON m.id = mp.match_id "
+        "WHERE mp.user_id = %s AND mp.result = 'Win' "
+        "AND m.status = 'Completed' AND m.match_type = '2v2'",
+        (user_id,)
+    )
+    team_victory_count = int(cursor.fetchone()[0] or 0)
+
+    cursor.execute(
+        "SELECT COUNT(DISTINCT game_id) "
+        "FROM mind_game_attempts "
+        "WHERE user_id = %s AND is_correct = 1",
+        (user_id,)
+    )
+    completed_mind_game_count = int(cursor.fetchone()[0] or 0)
+
+    cursor.execute(
+        "SELECT total_xp FROM user_stats WHERE user_id = %s",
+        (user_id,)
+    )
+    xp_row = cursor.fetchone()
+    total_xp = int(xp_row[0] or 0) if xp_row else 0
+
+    cursor.execute(
+        "SELECT a.id, a.title, a.description, a.required_value, ua.earned_at "
+        "FROM achievements a "
+        "LEFT JOIN user_achievements ua "
+        "ON ua.achievement_id = a.id AND ua.user_id = %s "
+        "ORDER BY a.id",
+        (user_id,)
+    )
+    progress = []
+    for achievement_id, title, description, required_value, earned_at in cursor.fetchall():
+        required_value = int(required_value or 0)
+        text = ("%s %s" % (title or "", description or "")).lower()
+
+        if "mind" in text or "brain" in text or "game" in text:
+            current_value = completed_mind_game_count
+        elif "team" in text and ("win" in text or "victory" in text or "batt" in text):
+            current_value = team_victory_count
+        elif "level" in text or "learning" in text:
+            current_value = completed_level_count
+        elif "xp" in text or "experience" in text:
+            current_value = total_xp
+        elif "solve" in text or "coding problem" in text or "code " in text:
+            current_value = solved_problem_count
+        elif "win" in text or "victory" in text or "batt" in text:
+            current_value = battle_victory_count
+        else:
+            current_value = 0
+
+        if required_value > 0:
+            remaining_value = max(0, required_value - max(0, current_value))
+            percent = min(100, int((max(0, current_value) * 100.0) / required_value))
+        else:
+            remaining_value = 0
+            percent = 100 if earned_at is not None else 0
+
+        progress.append({
+            "id": achievement_id,
+            "title": title,
+            "description": description,
+            "required_value": required_value,
+            "current_value": max(0, current_value),
+            "remaining_value": remaining_value,
+            "percent": percent,
+            "earned_at": earned_at,
+            "unlocked": earned_at is not None
+        })
+    return progress
+
+
+def queue_achievement_notifications(user_id, unlocked):
+    if not unlocked:
+        return
+    seen = set(session.setdefault("achievement_seen_ids", []))
+    pending = session.setdefault("achievement_notifications", [])
+    for achievement in unlocked:
+        achievement_id = int(achievement["id"])
+        if achievement_id not in seen:
+            pending.append(achievement)
+            seen.add(achievement_id)
+    session["achievement_seen_ids"] = list(seen)
+    session["achievement_notifications"] = pending
+
+
+def sync_achievement_notifications(cursor, user_id):
+    cursor.execute(
+        "SELECT a.id, a.title, a.description "
+        "FROM achievements a "
+        "JOIN user_achievements ua "
+        "ON ua.achievement_id = a.id "
+        "WHERE ua.user_id = %s "
+        "ORDER BY ua.earned_at ASC, a.id ASC",
+        (user_id,)
+    )
+    unlocked_rows = cursor.fetchall()
+    seen = set(session.setdefault("achievement_seen_ids", []))
+    newly_unlocked = []
+    for achievement_id, title, description in unlocked_rows:
+        achievement_id = int(achievement_id)
+        if achievement_id not in seen:
+            achievement = {
+                "id": achievement_id,
+                "title": title,
+                "description": description
+            }
+            newly_unlocked.append(achievement)
+            seen.add(achievement_id)
+    session["achievement_seen_ids"] = list(seen)
+    return newly_unlocked
 
 
 @app.route("/profile")
@@ -935,7 +1225,31 @@ def profile():
 
         if not profile_data:
             flash("Profile or user statistics are unavailable.")
-            return render_template("profile.html", profile_data=None)
+            return render_template(
+                "profile.html",
+                profile_data=None,
+                achievements=[],
+                achievement_summary={"unlocked": 0, "total": 0, "progress": 0}
+            )
+
+        newly_unlocked = check_and_unlock_achievements(
+            cursor,
+            session["user_id"]
+        )
+        queue_achievement_notifications(session["user_id"], newly_unlocked)
+        db.commit()
+
+        achievements = get_achievement_progress(
+            cursor,
+            session["user_id"]
+        )
+        unlocked_count = sum(1 for achievement in achievements if achievement["unlocked"])
+        achievement_total = len(achievements)
+        achievement_progress = (
+            round((unlocked_count * 100.0) / achievement_total, 1)
+            if achievement_total > 0
+            else 0.0
+        )
 
         return render_template(
             "profile.html",
@@ -950,12 +1264,23 @@ def profile():
                 "wins": profile_data[7],
                 "losses": profile_data[8],
                 "draws": profile_data[9]
+            },
+            achievements=achievements,
+            achievement_summary={
+                "unlocked": unlocked_count,
+                "total": achievement_total,
+                "progress": achievement_progress
             }
         )
 
     except Exception:
         flash("Unable to load profile information.")
-        return render_template("profile.html", profile_data=None)
+        return render_template(
+            "profile.html",
+            profile_data=None,
+            achievements=[],
+            achievement_summary={"unlocked": 0, "total": 0, "progress": 0}
+        )
 
     finally:
         if cursor:
@@ -1326,6 +1651,15 @@ def mindgame():
                         timers[str(assignment[5])] = timer
                         session["challenge_deadlines"] = timers
 
+                    newly_unlocked = check_and_unlock_achievements(
+                        cursor,
+                        session["user_id"]
+                    )
+                    queue_achievement_notifications(
+                        session["user_id"],
+                        newly_unlocked
+                    )
+
                 db.commit()
                 if option[0]:
                     flash("Correct answer.")
@@ -1386,6 +1720,8 @@ def mindgame():
 
 @app.route("/battle")
 def battle():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
     return render_template("battle.html")
 
 
@@ -1458,10 +1794,268 @@ def get_battle_result(match_id):
         db.close()
 
 
+def finalize_team_battle(match_id):
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "SELECT m.id, m.status, m.start_time, "
+            "COALESCE(l.time_limit, 300), p.id "
+            "FROM matches m "
+            "JOIN problems p ON p.id = m.problem_id "
+            "JOIN levels l ON l.id = p.level_id "
+            "WHERE m.id = %s "
+            "AND m.match_type = '2v2' "
+            "FOR UPDATE",
+            (match_id,)
+        )
+        match = cursor.fetchone()
+        if not match or match[1] != "Active":
+            db.rollback()
+            return False
+
+        cursor.execute(
+            "SELECT UNIX_TIMESTAMP(NOW()), "
+            "UNIX_TIMESTAMP(%s), COALESCE(%s, 300)",
+            (match[2], match[3])
+        )
+        server_epoch, start_epoch, time_limit = cursor.fetchone()
+        deadline_epoch = int(start_epoch) + int(time_limit)
+        expired = int(server_epoch) >= deadline_epoch
+
+        cursor.execute(
+            "SELECT COUNT(*) "
+            "FROM submissions "
+            "WHERE match_id = %s "
+            "AND status = 'Pending' "
+            "AND UNIX_TIMESTAMP(submitted_at) <= %s",
+            (match_id, deadline_epoch)
+        )
+        pending_count = cursor.fetchone()[0]
+        if pending_count > 0:
+            db.rollback()
+            return False
+
+        cursor.execute(
+            "SELECT mp.side, mp.team_id, mp.user_id, mp.score, "
+            "mp.completion_time "
+            "FROM match_players mp "
+            "WHERE mp.match_id = %s "
+            "ORDER BY mp.side ASC, mp.user_id ASC "
+            "FOR UPDATE",
+            (match_id,)
+        )
+        players = cursor.fetchall()
+        if len(players) != 4:
+            db.rollback()
+            return False
+
+        side_a = [player for player in players if player[0] == "A"]
+        side_b = [player for player in players if player[0] == "B"]
+        team_ids = {player[1] for player in players if player[1] is not None}
+        if len(side_a) != 2 or len(side_b) != 2 or len(team_ids) != 2:
+            db.rollback()
+            return False
+
+        solvers = {"A": 0, "B": 0}
+        solved_ids = {"A": [], "B": []}
+        for side, team_id, user_id, score, completion_time in players:
+            cursor.execute(
+                "SELECT COUNT(*) "
+                "FROM submissions "
+                "WHERE match_id = %s "
+                "AND user_id = %s "
+                "AND problem_id = %s "
+                "AND status = 'Accepted'",
+                (match_id, user_id, match[4])
+            )
+            if cursor.fetchone()[0] > 0:
+                solvers[side] += 1
+                solved_ids[side].append(user_id)
+
+        all_solved = solvers["A"] + solvers["B"] == 4
+        if not expired and not all_solved:
+            db.rollback()
+            return False
+
+        score_a = sum(int(player[3] or 0) for player in side_a)
+        score_b = sum(int(player[3] or 0) for player in side_b)
+
+        if solvers["A"] + solvers["B"] == 0:
+            winner_side = "Draw"
+        elif score_a > score_b:
+            winner_side = "A"
+        elif score_b > score_a:
+            winner_side = "B"
+        elif solvers["A"] > solvers["B"]:
+            winner_side = "A"
+        elif solvers["B"] > solvers["A"]:
+            winner_side = "B"
+        else:
+            completion_a = sum(
+                int(player[4] or 0)
+                for player in side_a
+                if player[2] in solved_ids["A"]
+            )
+            completion_b = sum(
+                int(player[4] or 0)
+                for player in side_b
+                if player[2] in solved_ids["B"]
+            )
+            if completion_a < completion_b:
+                winner_side = "A"
+            elif completion_b < completion_a:
+                winner_side = "B"
+            else:
+                winner_side = "Draw"
+
+        cursor.execute(
+            "UPDATE matches "
+            "SET winner_side = %s, status = 'Completed', end_time = NOW() "
+            "WHERE id = %s AND status = 'Active'",
+            (winner_side, match_id)
+        )
+        if cursor.rowcount != 1:
+            db.rollback()
+            return False
+
+        for side, team_id, user_id, score, completion_time in players:
+            if winner_side == "Draw":
+                result = "Draw"
+            elif winner_side == side:
+                result = "Win"
+            else:
+                result = "Loss"
+            cursor.execute(
+                "UPDATE match_players "
+                "SET result = %s "
+                "WHERE match_id = %s AND user_id = %s",
+                (result, match_id, user_id)
+            )
+
+            source_reference = "match_" + str(match_id)
+            cursor.execute(
+                "SELECT id FROM xp_transactions "
+                "WHERE user_id = %s "
+                "AND source = %s "
+                "AND source_reference = %s "
+                "FOR UPDATE",
+                (user_id, "battle", source_reference)
+            )
+            if cursor.fetchone():
+                continue
+
+            earned_xp = 0
+            if solvers["A"] + solvers["B"] > 0:
+                if winner_side == "Draw":
+                    cursor.execute(
+                        "SELECT COUNT(*) "
+                        "FROM submissions "
+                        "WHERE match_id = %s "
+                        "AND user_id = %s "
+                        "AND problem_id = %s "
+                        "AND status = 'Accepted'",
+                        (match_id, user_id, match[4])
+                    )
+                    if cursor.fetchone()[0] > 0:
+                        earned_xp = 20
+                elif result == "Win":
+                    cursor.execute(
+                        "SELECT COUNT(*) "
+                        "FROM submissions "
+                        "WHERE match_id = %s "
+                        "AND user_id = %s "
+                        "AND status <> 'Pending'",
+                        (match_id, user_id)
+                    )
+                    if cursor.fetchone()[0] > 0:
+                        earned_xp = 50
+                elif result == "Loss":
+                    cursor.execute(
+                        "SELECT COUNT(*) "
+                        "FROM submissions "
+                        "WHERE match_id = %s "
+                        "AND user_id = %s "
+                        "AND status <> 'Pending'",
+                        (match_id, user_id)
+                    )
+                    if cursor.fetchone()[0] > 0:
+                        earned_xp = 10
+
+            cursor.execute(
+                "INSERT INTO xp_transactions "
+                "(user_id, source, source_reference, xp_amount) "
+                "VALUES (%s, %s, %s, %s)",
+                (user_id, "battle", source_reference, earned_xp)
+            )
+
+            cursor.execute(
+                "SELECT total_xp, wins, losses, draws "
+                "FROM user_stats "
+                "WHERE user_id = %s "
+                "FOR UPDATE",
+                (user_id,)
+            )
+            stats = cursor.fetchone()
+            if not stats:
+                raise RuntimeError("User statistics record was not found")
+
+            wins = int(stats[1] or 0)
+            losses = int(stats[2] or 0)
+            draws = int(stats[3] or 0)
+            if result == "Win":
+                wins += 1
+            elif result == "Loss":
+                losses += 1
+            elif result == "Draw":
+                draws += 1
+
+            new_total_xp = int(stats[0] or 0) + earned_xp
+            cursor.execute(
+                "UPDATE user_stats "
+                "SET total_xp = %s, player_rank = %s, "
+                "wins = %s, losses = %s, draws = %s "
+                "WHERE user_id = %s",
+                (
+                    new_total_xp,
+                    calculate_rank(new_total_xp),
+                    wins,
+                    losses,
+                    draws,
+                    user_id
+                )
+            )
+
+        for _, _, team_player_user_id, _, _ in players:
+            check_and_unlock_achievements(cursor, team_player_user_id)
+
+        db.commit()
+        return True
+    except Exception:
+        db.rollback()
+        return False
+    finally:
+        cursor.close()
+        db.close()
+
+
 def finalize_battle(match_id):
     db = get_db()
     cursor = db.cursor()
     try:
+        cursor.execute(
+            "SELECT match_type FROM matches WHERE id = %s FOR UPDATE",
+            (match_id,)
+        )
+        match_type_row = cursor.fetchone()
+        if match_type_row and match_type_row[0] == "2v2":
+            db.commit()
+            cursor.close()
+            db.close()
+            cursor = None
+            db = None
+            return finalize_team_battle(match_id)
+
         cursor.execute(
             "SELECT m.id, m.status, m.start_time, "
             "COALESCE(l.time_limit, 300), p.id "
@@ -1660,6 +2254,9 @@ def finalize_battle(match_id):
                     )
                 )
 
+        for _, player_user_id, _, _ in players:
+            check_and_unlock_achievements(cursor, player_user_id)
+
         db.commit()
         return True
     except Exception:
@@ -1698,9 +2295,63 @@ def battle_status():
         db.close()
 
     finalize_battle(match_id)
+    achievement_notifications = []
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        achievement_notifications = sync_achievement_notifications(
+            cursor,
+            session["user_id"]
+        )
+    finally:
+        cursor.close()
+        db.close()
     timer = get_battle_timer(match_id, session["user_id"])
     if timer:
         timer["status"] = "Active"
+        timer["achievement_notifications"] = achievement_notifications
+        db = get_db()
+        cursor = db.cursor()
+        try:
+            cursor.execute(
+                "SELECT m.match_type "
+                "FROM matches m WHERE m.id = %s",
+                (match_id,)
+            )
+            match_type_row = cursor.fetchone()
+            if match_type_row and match_type_row[0] == "2v2":
+                cursor.execute(
+                    "SELECT mp.side, mp.user_id, u.username, mp.score, "
+                    "mp.attempts, mp.completion_time "
+                    "FROM match_players mp "
+                    "JOIN users u ON u.id = mp.user_id "
+                    "WHERE mp.match_id = %s "
+                    "ORDER BY mp.side ASC, mp.user_id ASC",
+                    (match_id,)
+                )
+                player_scores = cursor.fetchall()
+                timer["team_a_score"] = sum(
+                    int(row[3] or 0) for row in player_scores
+                    if row[0] == "A"
+                )
+                timer["team_b_score"] = sum(
+                    int(row[3] or 0) for row in player_scores
+                    if row[0] == "B"
+                )
+                timer["player_scores"] = [
+                    {
+                        "side": row[0],
+                        "user_id": row[1],
+                        "username": row[2],
+                        "score": int(row[3] or 0),
+                        "attempts": int(row[4] or 0),
+                        "completion_time": row[5]
+                    }
+                    for row in player_scores
+                ]
+        finally:
+            cursor.close()
+            db.close()
         return jsonify(timer)
 
     db = get_db()
@@ -1717,7 +2368,8 @@ def battle_status():
                 "status": "Completed",
                 "winner_side": completed[1],
                 "remaining_seconds": 0,
-                "expired": True
+                "expired": True,
+                "achievement_notifications": achievement_notifications
             })
     finally:
         cursor.close()
@@ -1751,7 +2403,7 @@ def battle_submit():
             "SELECT m.id, m.status, m.problem_id, m.start_time, "
             "COALESCE(l.time_limit, 300), "
             "UNIX_TIMESTAMP(m.start_time), "
-            "mp.user_id, mp.attempts, mp.completion_time "
+            "mp.user_id, mp.attempts, mp.completion_time, m.match_type "
             "FROM matches m "
             "JOIN problems p ON p.id = m.problem_id "
             "JOIN levels l ON l.id = p.level_id "
@@ -1764,6 +2416,8 @@ def battle_submit():
         battle = cursor.fetchone()
         if not battle:
             return jsonify({"error": "Unauthorized or inactive match"}), 403
+        if battle[9] not in ("1v1", "2v2"):
+            return jsonify({"error": "Invalid match type"}), 409
         if battle[1] != "Active":
             return jsonify({"error": "Battle is not active"}), 409
 
@@ -1874,15 +2528,23 @@ def battle_submit():
             "UPDATE submissions "
             "SET status = %s, passed_test_cases = %s, "
             "total_test_cases = %s, points = %s "
-            "WHERE id = %s AND status = 'Pending'",
+            "WHERE id = %s AND status = 'Pending' "
+            "AND EXISTS ("
+            "SELECT 1 FROM matches "
+            "WHERE id = %s AND status = 'Active'"
+            ")",
             (
                 submission_status,
                 passed,
                 len(test_cases),
                 earned_points,
-                pending_submission_id
+                pending_submission_id,
+                match_id
             )
         )
+        if cursor.rowcount != 1:
+            db.rollback()
+            return jsonify({"error": "Battle has already completed"}), 409
 
         cursor.execute(
             "UPDATE match_players "
@@ -1919,6 +2581,16 @@ def battle_submit():
 
         db.commit()
         finalize_battle(match_id)
+        notification_db = get_db()
+        notification_cursor = notification_db.cursor()
+        try:
+            achievement_notifications = sync_achievement_notifications(
+                notification_cursor,
+                current_user_id
+            )
+        finally:
+            notification_cursor.close()
+            notification_db.close()
         return jsonify({
             "status": submission_status,
             "passed": passed,
@@ -1927,7 +2599,8 @@ def battle_submit():
             "points": earned_points,
             "score": player_state[0],
             "completion_time": player_state[2],
-            "remaining_seconds": max(0, deadline_epoch - receipt_epoch)
+            "remaining_seconds": max(0, deadline_epoch - receipt_epoch),
+            "achievement_notifications": achievement_notifications
         })
 
     except IntegrityError:
@@ -2795,6 +3468,118 @@ def join_team_battle_room(cursor, db, current_user_id):
     return redirect(url_for("team_battle", match_room_code=room_code))
 
 
+def start_team_battle_room(cursor, db, current_user_id):
+    room_code = request.form.get("room_code", "").strip().upper()
+    if not room_code:
+        flash("Enter a room code.")
+        return redirect(url_for("team_battle"))
+
+    cursor.execute(
+        "SELECT id, room_code, match_type, problem_id, status "
+        "FROM matches WHERE room_code = %s FOR UPDATE",
+        (room_code,)
+    )
+    match = cursor.fetchone()
+    if not match:
+        flash("The room code is invalid.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+    if match[2] != "2v2":
+        flash("This is not a 2v2 battle room.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+    if match[4] == "Completed" or match[4] == "Cancelled":
+        flash("This battle room is no longer available.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+
+    match_id = match[0]
+    cursor.execute(
+        "SELECT mp.side, mp.team_id, mp.user_id, tm.created_by "
+        "FROM match_players mp "
+        "JOIN teams tm ON tm.id = mp.team_id "
+        "WHERE mp.match_id = %s "
+        "ORDER BY mp.side ASC, mp.user_id ASC "
+        "FOR UPDATE",
+        (match_id,)
+    )
+    players = cursor.fetchall()
+    if len(players) != 4:
+        flash("Two teams with two players each are required to start.")
+        db.rollback()
+        return redirect(url_for("team_battle", match_room_code=room_code))
+
+    side_a = [player for player in players if player[0] == "A"]
+    side_b = [player for player in players if player[0] == "B"]
+    if len(side_a) != 2 or len(side_b) != 2:
+        flash("The 2v2 room has invalid team membership.")
+        db.rollback()
+        return redirect(url_for("team_battle", match_room_code=room_code))
+
+    team_ids = {player[1] for player in players}
+    if len(team_ids) != 2:
+        flash("Two distinct teams are required to start.")
+        db.rollback()
+        return redirect(url_for("team_battle", match_room_code=room_code))
+
+    if side_a[0][3] != current_user_id:
+        flash("Only the Side A team captain can start the battle.")
+        db.rollback()
+        return redirect(url_for("team_battle", match_room_code=room_code))
+
+    if match[4] == "Active":
+        db.commit()
+        session["team_battle_match_id"] = match_id
+        return redirect(url_for("team_battle", match_room_code=room_code))
+
+    player_ids = [player[2] for player in players]
+    cursor.execute(
+        "SELECT DISTINCT p.id, p.level_id "
+        "FROM problems p "
+        "JOIN test_cases tc ON tc.problem_id = p.id "
+        "WHERE EXISTS ("
+        "SELECT 1 FROM test_cases visible "
+        "WHERE visible.problem_id = p.id "
+        "AND visible.is_hidden = FALSE"
+        ") "
+        "AND (SELECT COUNT(DISTINCT up.user_id) "
+        "FROM user_progress up "
+        "WHERE up.level_id = p.level_id "
+        "AND up.user_id IN (%s, %s, %s, %s) "
+        "AND up.status IN ('Unlocked', 'Completed')) = 4 "
+        "ORDER BY p.id",
+        tuple(player_ids)
+    )
+    candidates = cursor.fetchall()
+    if not candidates:
+        flash("No coding problem is accessible to all four players.")
+        db.rollback()
+        return redirect(url_for("team_battle", match_room_code=room_code))
+
+    assigned_problem_id = random.choice(candidates)[0]
+    cursor.execute(
+        "UPDATE matches "
+        "SET problem_id = %s, status = 'Active', "
+        "start_time = COALESCE(start_time, NOW()) "
+        "WHERE id = %s AND status = 'Waiting'",
+        (assigned_problem_id, match_id)
+    )
+    if cursor.rowcount != 1:
+        cursor.execute(
+            "SELECT status FROM matches WHERE id = %s",
+            (match_id,)
+        )
+        existing_match = cursor.fetchone()
+        if not existing_match or existing_match[0] != "Active":
+            db.rollback()
+            flash("The battle could not be started.")
+            return redirect(url_for("team_battle", match_room_code=room_code))
+
+    db.commit()
+    session["team_battle_match_id"] = match_id
+    return redirect(url_for("team_battle", match_room_code=room_code))
+
+
 @app.route("/team_battle")
 @app.route("/team_battle", methods=["GET", "POST"])
 def team_battle():
@@ -2819,6 +3604,11 @@ def team_battle():
 
             if action == "join_room":
                 return join_team_battle_room(
+                    cursor, db, current_user_id
+                )
+
+            if action in ("start_room", "start"):
+                return start_team_battle_room(
                     cursor, db, current_user_id
                 )
 
@@ -3095,6 +3885,101 @@ def team_battle():
                     "teams": list(team_rooms.values())
                 }
                 session["team_battle_match_id"] = team_match[0]
+
+                if team_match[3] == "Completed":
+                    result_rows = get_battle_result(team_match[0])
+                    team_a_score = sum(
+                        int(row[6] or 0) for row in result_rows
+                        if row[3] == "A"
+                    )
+                    team_b_score = sum(
+                        int(row[6] or 0) for row in result_rows
+                        if row[3] == "B"
+                    )
+                    team_room["result"] = {
+                        "winner_side": result_rows[0][0] if result_rows else None,
+                        "team_a_score": team_a_score,
+                        "team_b_score": team_b_score,
+                        "players": result_rows
+                    }
+
+                if team_match[3] == "Active":
+                    cursor.execute(
+                        "SELECT p.id, p.title, p.description, p.input_format, "
+                        "p.output_format, p.constraints_text, p.starter_code "
+                        "FROM matches m "
+                        "JOIN problems p ON p.id = m.problem_id "
+                        "WHERE m.id = %s",
+                        (team_match[0],)
+                    )
+                    problem = cursor.fetchone()
+                    if not problem:
+                        flash("The battle problem is unavailable.")
+                        return redirect(url_for("team_battle"))
+
+                    cursor.execute(
+                        "SELECT input_data, expected_output "
+                        "FROM test_cases "
+                        "WHERE problem_id = %s AND is_hidden = FALSE "
+                        "ORDER BY id",
+                        (problem[0],)
+                    )
+                    visible_test_cases = cursor.fetchall()
+                    battle_timer = get_battle_timer(
+                        team_match[0],
+                        current_user_id
+                    )
+                    if not battle_timer:
+                        flash("The battle timer is unavailable.")
+                        return redirect(url_for("team_battle"))
+
+                    cursor.execute(
+                        "SELECT mp.side, mp.user_id, u.username, mp.score, "
+                        "mp.attempts, mp.completion_time "
+                        "FROM match_players mp "
+                        "JOIN users u ON u.id = mp.user_id "
+                        "WHERE mp.match_id = %s "
+                        "ORDER BY mp.side ASC, mp.user_id ASC",
+                        (team_match[0],)
+                    )
+                    score_players = cursor.fetchall()
+                    team_a_score = sum(
+                        int(row[3] or 0) for row in score_players
+                        if row[0] == "A"
+                    )
+                    team_b_score = sum(
+                        int(row[3] or 0) for row in score_players
+                        if row[0] == "B"
+                    )
+
+                    battle_players = [
+                        (row[0], row[1], row[2])
+                        for row in score_players
+                    ]
+                    return render_template(
+                        "coding.html",
+                        battle_mode=True,
+                        battle_room={
+                            "room_code": team_match[1],
+                            "status": team_match[3],
+                            "match_type": "2v2",
+                            "players": battle_players
+                        },
+                        battle_problem=problem,
+                        visible_test_cases=visible_test_cases,
+                        battle_timer=battle_timer,
+                        battle_score={
+                            "players": score_players,
+                            "team_a": team_a_score,
+                            "team_b": team_b_score
+                        },
+                        level=None,
+                        lessons=[],
+                        problems=[],
+                        test_cases=[],
+                        challenge_deadline=None,
+                        challenge_expired=False
+                    )
 
         return render_template(
             "team_battle.html",
@@ -3436,14 +4321,700 @@ def friends():
             db.close()
 
 
+
 @app.route("/history")
 def history():
-    return render_template("history.html")
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    match_type = request.args.get("match_type", "all").strip().lower()
+    result_filter = request.args.get("result", "all").strip().lower()
+
+    allowed_match_types = {"all", "1v1", "2v2"}
+    allowed_results = {"all", "win", "loss", "draw"}
+    if match_type not in allowed_match_types:
+        match_type = "all"
+    if result_filter not in allowed_results:
+        result_filter = "all"
+
+    db = None
+    cursor = None
+    try:
+        db = get_db()
+        cursor = db.cursor()
+        current_user_id = session["user_id"]
+
+        cursor.execute(
+            "SELECT COUNT(*), "
+            "SUM(CASE WHEN mp.result = 'Win' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN mp.result = 'Loss' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN mp.result = 'Draw' THEN 1 ELSE 0 END) "
+            "FROM matches m "
+            "JOIN match_players mp "
+            "ON mp.match_id = m.id AND mp.user_id = %s "
+            "WHERE m.status = 'Completed'",
+            (current_user_id,)
+        )
+        summary_row = cursor.fetchone()
+        total_completed = int(summary_row[0] or 0)
+        total_wins = int(summary_row[1] or 0)
+        total_losses = int(summary_row[2] or 0)
+        total_draws = int(summary_row[3] or 0)
+        win_rate = (
+            round((total_wins * 100.0) / total_completed, 1)
+            if total_completed > 0
+            else 0.0
+        )
+
+        query = (
+            "SELECT m.id, m.match_type, "
+            "COALESCE(p.title, 'Unknown Problem'), "
+            "mp.score, mp.attempts, mp.completion_time, mp.result, "
+            "COALESCE(m.end_time, m.created_at), "
+            "COALESCE(( "
+            "SELECT xt.xp_amount "
+            "FROM xp_transactions xt "
+            "WHERE xt.user_id = mp.user_id "
+            "AND xt.source = 'battle' "
+            "AND xt.source_reference = CONCAT('match_', m.id) "
+            "LIMIT 1 "
+            "), 0), "
+            "CASE WHEN m.match_type = '1v1' THEN ( "
+            "SELECT u.username "
+            "FROM match_players opponent "
+            "JOIN users u ON u.id = opponent.user_id "
+            "WHERE opponent.match_id = m.id "
+            "AND opponent.user_id <> mp.user_id "
+            "LIMIT 1 "
+            ") ELSE ( "
+            "SELECT tm.team_name "
+            "FROM match_players own_team "
+            "JOIN teams tm ON tm.id = own_team.team_id "
+            "WHERE own_team.match_id = m.id "
+            "AND own_team.user_id = mp.user_id "
+            "LIMIT 1 "
+            ") END, "
+            "CASE WHEN m.match_type = '2v2' THEN ( "
+            "SELECT u.username "
+            "FROM match_players teammate "
+            "JOIN users u ON u.id = teammate.user_id "
+            "WHERE teammate.match_id = m.id "
+            "AND teammate.team_id = mp.team_id "
+            "AND teammate.user_id <> mp.user_id "
+            "LIMIT 1 "
+            ") ELSE NULL END, "
+            "CASE WHEN m.match_type = '2v2' THEN ( "
+            "SELECT tm.team_name "
+            "FROM match_players opponent_team "
+            "JOIN teams tm ON tm.id = opponent_team.team_id "
+            "WHERE opponent_team.match_id = m.id "
+            "AND opponent_team.side <> mp.side "
+            "LIMIT 1 "
+            ") ELSE NULL END, "
+            "CASE WHEN m.match_type = '2v2' THEN ( "
+            "SELECT COALESCE(SUM(team_player.score), 0) "
+            "FROM match_players team_player "
+            "WHERE team_player.match_id = m.id "
+            "AND team_player.team_id = mp.team_id "
+            ") ELSE NULL END, "
+            "CASE WHEN m.match_type = '2v2' THEN ( "
+            "SELECT COALESCE(SUM(opponent_player.score), 0) "
+            "FROM match_players opponent_player "
+            "WHERE opponent_player.match_id = m.id "
+            "AND opponent_player.side <> mp.side "
+            ") ELSE NULL END "
+            "FROM matches m "
+            "JOIN match_players mp "
+            "ON mp.match_id = m.id AND mp.user_id = %s "
+            "LEFT JOIN problems p ON p.id = m.problem_id "
+            "WHERE m.status = 'Completed'"
+        )
+        parameters = [current_user_id]
+
+        if match_type != "all":
+            query += " AND m.match_type = %s"
+            parameters.append(match_type)
+
+        if result_filter != "all":
+            query += " AND mp.result = %s"
+            parameters.append(result_filter.title())
+
+        query += " ORDER BY COALESCE(m.end_time, m.created_at) DESC, m.id DESC"
+        cursor.execute(query, tuple(parameters))
+        rows = cursor.fetchall()
+
+        history_records = []
+        for row in rows:
+            history_records.append({
+                "match_id": row[0],
+                "match_type": row[1],
+                "problem_title": row[2],
+                "score": int(row[3] or 0),
+                "attempts": int(row[4] or 0),
+                "completion_time": row[5],
+                "result": row[6],
+                "completed_at": row[7],
+                "earned_xp": int(row[8] or 0),
+                "opponent_or_team": row[9],
+                "teammate": row[10],
+                "opponent_team": row[11],
+                "team_score": row[12],
+                "opponent_team_score": row[13]
+            })
+
+        return render_template(
+            "history.html",
+            history_records=history_records,
+            performance_summary={
+                "total_completed": total_completed,
+                "wins": total_wins,
+                "losses": total_losses,
+                "draws": total_draws,
+                "win_rate": win_rate
+            },
+            selected_match_type=match_type,
+            selected_result=result_filter
+        )
+    except Exception:
+        if db:
+            db.rollback()
+        flash("Unable to load match history.")
+        return render_template(
+            "history.html",
+            history_records=[],
+            performance_summary={
+                "total_completed": 0,
+                "wins": 0,
+                "losses": 0,
+                "draws": 0,
+                "win_rate": 0.0
+            },
+            selected_match_type=match_type,
+            selected_result=result_filter
+        )
+    finally:
+        if cursor:
+            cursor.close()
+        if db:
+            db.close()
+
+
+@app.route("/history/<int:match_id>")
+def match_history_details(match_id):
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    db = None
+    cursor = None
+    try:
+        db = get_db()
+        cursor = db.cursor()
+        current_user_id = session["user_id"]
+
+        cursor.execute(
+            "SELECT m.id, m.match_type, "
+            "COALESCE(p.title, 'Unknown Problem'), "
+            "m.status, COALESCE(m.end_time, m.created_at), "
+            "mp.score, mp.attempts, mp.completion_time, mp.result, "
+            "COALESCE(( "
+            "SELECT xt.xp_amount "
+            "FROM xp_transactions xt "
+            "WHERE xt.user_id = %s "
+            "AND xt.source = 'battle' "
+            "AND xt.source_reference = CONCAT('match_', m.id) "
+            "LIMIT 1 "
+            "), 0) "
+            "FROM matches m "
+            "JOIN match_players mp "
+            "ON mp.match_id = m.id AND mp.user_id = %s "
+            "LEFT JOIN problems p ON p.id = m.problem_id "
+            "WHERE m.id = %s",
+            (current_user_id, current_user_id, match_id)
+        )
+        match_row = cursor.fetchone()
+
+        if not match_row:
+            return "Match not found or access denied", 403
+        if match_row[3] != "Completed":
+            return "Match details are available only after completion", 403
+
+        cursor.execute(
+            "SELECT mp.side, u.username, mp.score, mp.attempts, "
+            "mp.completion_time, mp.result, "
+            "CASE WHEN m.match_type = '2v2' THEN tm.team_name ELSE NULL END "
+            "FROM matches m "
+            "JOIN match_players mp ON mp.match_id = m.id "
+            "JOIN users u ON u.id = mp.user_id "
+            "LEFT JOIN teams tm ON tm.id = mp.team_id "
+            "WHERE m.id = %s "
+            "ORDER BY mp.side ASC, u.username ASC",
+            (match_id,)
+        )
+        participant_rows = cursor.fetchall()
+
+        team_a_score = 0
+        team_b_score = 0
+        for participant in participant_rows:
+            if participant[0] == "A":
+                team_a_score += int(participant[2] or 0)
+            elif participant[0] == "B":
+                team_b_score += int(participant[2] or 0)
+
+        cursor.execute(
+            "SELECT attempt_number, status, passed_test_cases, "
+            "total_test_cases, points, submitted_at, code "
+            "FROM submissions "
+            "WHERE match_id = %s AND user_id = %s "
+            "ORDER BY attempt_number ASC, submitted_at ASC, id ASC",
+            (match_id, current_user_id)
+        )
+        submission_rows = cursor.fetchall()
+
+        detail_match = {
+            "match_id": match_row[0],
+            "match_type": match_row[1],
+            "problem_title": match_row[2],
+            "completed_at": match_row[4],
+            "score": int(match_row[5] or 0),
+            "attempts": int(match_row[6] or 0),
+            "completion_time": match_row[7],
+            "result": match_row[8],
+            "earned_xp": int(match_row[9] or 0),
+            "participants": [
+                {
+                    "side": row[0],
+                    "username": row[1],
+                    "score": int(row[2] or 0),
+                    "attempts": int(row[3] or 0),
+                    "completion_time": row[4],
+                    "result": row[5],
+                    "team_name": row[6]
+                }
+                for row in participant_rows
+            ],
+            "team_a_score": team_a_score,
+            "team_b_score": team_b_score
+        }
+        submissions = [
+            {
+                "attempt_number": int(row[0] or 0),
+                "status": row[1],
+                "passed_test_cases": int(row[2] or 0),
+                "total_test_cases": int(row[3] or 0),
+                "points": int(row[4] or 0),
+                "submitted_at": row[5],
+                "code": row[6] or ""
+            }
+            for row in submission_rows
+        ]
+
+        return render_template(
+            "history.html",
+            history_records=[],
+            performance_summary={
+                "total_completed": 0,
+                "wins": 0,
+                "losses": 0,
+                "draws": 0,
+                "win_rate": 0.0
+            },
+            selected_match_type="all",
+            selected_result="all",
+            detail_match=detail_match,
+            submissions=submissions
+        )
+    except Exception:
+        if db:
+            db.rollback()
+        flash("Unable to load match details.")
+        return redirect(url_for("history"))
+    finally:
+        if cursor:
+            cursor.close()
+        if db:
+            db.close()
 
 
 @app.route("/admin")
 def admin():
-    return render_template("admin.html")
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    db = None
+    cursor = None
+    try:
+        db = get_db()
+        cursor = db.cursor()
+        cursor.execute(
+            "SELECT role FROM users WHERE id = %s",
+            (session["user_id"],)
+        )
+        role_row = cursor.fetchone()
+        if not role_row or role_row[0] != "admin":
+            return "Forbidden", 403
+
+        cursor.execute(
+            "SELECT "
+            "(SELECT COUNT(*) FROM users), "
+            "(SELECT COUNT(*) FROM levels), "
+            "(SELECT COUNT(*) FROM problems), "
+            "(SELECT COUNT(*) FROM submissions), "
+            "(SELECT COUNT(*) FROM submissions WHERE status = 'Accepted'), "
+            "(SELECT COUNT(*) FROM matches), "
+            "(SELECT COUNT(*) FROM matches WHERE status = 'Active'), "
+            "(SELECT COUNT(*) FROM matches WHERE status = 'Completed'), "
+            "(SELECT COUNT(*) FROM matches WHERE status = 'Cancelled'), "
+            "(SELECT COUNT(*) FROM matches WHERE match_type = '1v1'), "
+            "(SELECT COUNT(*) FROM matches WHERE match_type = '2v2'), "
+            "(SELECT COUNT(*) FROM achievements)"
+        )
+        counts = cursor.fetchone()
+        admin_stats = {
+            "total_users": int(counts[0] or 0),
+            "total_levels": int(counts[1] or 0),
+            "total_problems": int(counts[2] or 0),
+            "total_submissions": int(counts[3] or 0),
+            "accepted_submissions": int(counts[4] or 0),
+            "total_battles": int(counts[5] or 0),
+            "active_battles": int(counts[6] or 0),
+            "completed_battles": int(counts[7] or 0),
+            "cancelled_battles": int(counts[8] or 0),
+            "total_1v1": int(counts[9] or 0),
+            "total_2v2": int(counts[10] or 0),
+            "achievement_definitions": int(counts[11] or 0)
+        }
+
+        search = request.args.get("search", "").strip()
+        role_filter = request.args.get("role", "all").strip().lower()
+        if role_filter not in ("all", "user", "admin"):
+            role_filter = "all"
+
+        user_query = (
+            "SELECT u.id, u.name, u.username, u.email, u.role, u.created_at, "
+            "COALESCE(l.level_number, 0), "
+            "COALESCE(s.total_xp, 0), COALESCE(s.player_rank, 'Unknown'), "
+            "COALESCE(s.wins, 0), COALESCE(s.losses, 0), COALESCE(s.draws, 0) "
+            "FROM users u "
+            "LEFT JOIN user_stats s ON s.user_id = u.id "
+            "LEFT JOIN levels l ON l.id = s.current_level "
+            "WHERE 1 = 1"
+        )
+        user_parameters = []
+
+        if search:
+            user_query += " AND (u.name LIKE %s OR u.username LIKE %s)"
+            search_pattern = "%" + search + "%"
+            user_parameters.extend([search_pattern, search_pattern])
+        if role_filter != "all":
+            user_query += " AND u.role = %s"
+            user_parameters.append(role_filter)
+
+        user_query += " ORDER BY u.id ASC"
+        cursor.execute(user_query, tuple(user_parameters))
+        user_rows = cursor.fetchall()
+
+        users = [
+            {
+                "id": row[0],
+                "name": row[1],
+                "username": row[2],
+                "email": row[3],
+                "role": row[4],
+                "created_at": row[5],
+                "current_level": int(row[6] or 0),
+                "total_xp": int(row[7] or 0),
+                "player_rank": row[8],
+                "wins": int(row[9] or 0),
+                "losses": int(row[10] or 0),
+                "draws": int(row[11] or 0)
+            }
+            for row in user_rows
+        ]
+
+        problem_search = request.args.get("problem_search", "").strip()
+        level_filter = request.args.get("level_filter", "all").strip()
+        difficulty_filter = request.args.get("difficulty_filter", "all").strip()
+
+        cursor.execute(
+            "SELECT id, level_number, title, difficulty "
+            "FROM levels ORDER BY level_number ASC"
+        )
+        level_rows = cursor.fetchall()
+        levels = [
+            {
+                "id": row[0],
+                "level_number": int(row[1]),
+                "title": row[2],
+                "difficulty": row[3]
+            }
+            for row in level_rows
+        ]
+
+        valid_level_numbers = {str(level["level_number"]) for level in levels}
+        if level_filter not in valid_level_numbers:
+            level_filter = "all"
+        allowed_difficulties = {
+            "Beginner", "Easy", "Intermediate", "Advanced", "Expert", "Master"
+        }
+        if difficulty_filter not in allowed_difficulties:
+            difficulty_filter = "all"
+
+        content_query = (
+            "SELECT l.id, l.level_number, l.title, l.difficulty, "
+            "ls.id, ls.title, ls.content, ls.example_code, "
+            "p.id, p.title, p.description, p.input_format, p.output_format, "
+            "p.constraints_text, p.starter_code "
+            "FROM levels l "
+            "LEFT JOIN lessons ls ON ls.level_id = l.id "
+            "LEFT JOIN problems p ON p.level_id = l.id "
+            "WHERE 1 = 1"
+        )
+        content_parameters = []
+        if level_filter != "all":
+            content_query += " AND l.level_number = %s"
+            content_parameters.append(int(level_filter))
+        if difficulty_filter != "all":
+            content_query += " AND l.difficulty = %s"
+            content_parameters.append(difficulty_filter)
+        if problem_search:
+            content_query += " AND (p.title LIKE %s OR l.title LIKE %s)"
+            problem_pattern = "%" + problem_search + "%"
+            content_parameters.extend([problem_pattern, problem_pattern])
+        content_query += " ORDER BY l.level_number ASC, p.id ASC"
+        cursor.execute(content_query, tuple(content_parameters))
+        content_rows = cursor.fetchall()
+
+        content_by_level = {}
+        for row in content_rows:
+            level_id = row[0]
+            level_entry = content_by_level.setdefault(level_id, {
+                "id": level_id,
+                "level_number": int(row[1]),
+                "title": row[2],
+                "difficulty": row[3],
+                "lessons": {},
+                "problems": {}
+            })
+
+            lesson_id = row[4]
+            if lesson_id is not None:
+                level_entry["lessons"][lesson_id] = {
+                    "id": lesson_id,
+                    "title": row[5],
+                    "content": row[6],
+                    "example_code": row[7]
+                }
+
+            problem_id = row[8]
+            if problem_id is not None:
+                level_entry["problems"][problem_id] = {
+                    "id": problem_id,
+                    "title": row[9],
+                    "description": row[10],
+                    "input_format": row[11],
+                    "output_format": row[12],
+                    "constraints_text": row[13],
+                    "starter_code": row[14],
+                    "test_cases": [],
+                    "active_battle": False
+                }
+
+        for level_entry in content_by_level.values():
+            for problem in level_entry["problems"].values():
+                cursor.execute(
+                    "SELECT id, input_data, expected_output, is_hidden "
+                    "FROM test_cases "
+                    "WHERE problem_id = %s "
+                    "ORDER BY is_hidden ASC, id ASC",
+                    (problem["id"],)
+                )
+                problem["test_cases"] = [
+                    {
+                        "id": test_row[0],
+                        "input_data": test_row[1],
+                        "expected_output": test_row[2],
+                        "is_hidden": bool(test_row[3])
+                    }
+                    for test_row in cursor.fetchall()
+                ]
+                cursor.execute(
+                    "SELECT COUNT(*) FROM matches "
+                    "WHERE problem_id = %s AND status = 'Active'",
+                    (problem["id"],)
+                )
+                problem["active_battle"] = cursor.fetchone()[0] > 0
+
+        for level_entry in content_by_level.values():
+            cursor.execute(
+                "SELECT id, question, game_type, time_limit, reward_seconds "
+                "FROM mind_games "
+                "WHERE level_id = %s "
+                "ORDER BY id ASC",
+                (level_entry["id"],)
+            )
+            level_entry["brain_games"] = []
+            for game_row in cursor.fetchall():
+                cursor.execute(
+                    "SELECT id, option_text, is_correct "
+                    "FROM mind_game_options "
+                    "WHERE game_id = %s "
+                    "ORDER BY id ASC",
+                    (game_row[0],)
+                )
+                level_entry["brain_games"].append({
+                    "id": game_row[0],
+                    "question": game_row[1],
+                    "game_type": game_row[2],
+                    "time_limit": game_row[3],
+                    "reward_seconds": game_row[4],
+                    "options": [
+                        {
+                            "id": option_row[0],
+                            "option_text": option_row[1],
+                            "is_correct": bool(option_row[2])
+                        }
+                        for option_row in cursor.fetchall()
+                    ]
+                })
+
+        content_levels = list(content_by_level.values())
+        content_levels.sort(key=lambda level: level["level_number"])
+
+        return render_template(
+            "admin.html",
+            admin_stats=admin_stats,
+            users=users,
+            search=search,
+            role_filter=role_filter,
+            levels=levels,
+            content_levels=content_levels,
+            problem_search=problem_search,
+            level_filter=level_filter,
+            difficulty_filter=difficulty_filter
+        )
+    except Exception:
+        flash("Unable to load the admin dashboard.")
+        return render_template("admin.html", admin_stats=None)
+    finally:
+        if cursor:
+            cursor.close()
+        if db:
+            db.close()
+
+
+def require_admin_role():
+    if "user_id" not in session:
+        return None
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "SELECT role FROM users WHERE id = %s",
+            (session["user_id"],)
+        )
+        role_row = cursor.fetchone()
+        return role_row[0] if role_row else None
+    finally:
+        cursor.close()
+        db.close()
+
+
+@app.route("/admin/lesson/<int:lesson_id>/update", methods=["POST"])
+def admin_update_lesson(lesson_id):
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    if require_admin_role() != "admin":
+        return "Forbidden", 403
+
+    title = request.form.get("title", "").strip()
+    content = request.form.get("content", "").strip()
+    example_code = request.form.get("example_code", "").strip()
+    if not title or len(title) > 100:
+        flash("Lesson title is required and must be at most 100 characters.")
+        return redirect(url_for("admin"))
+    if not content:
+        flash("Lesson content is required.")
+        return redirect(url_for("admin"))
+    if len(content) > 50000 or len(example_code) > 50000:
+        flash("Lesson content or example code is too long.")
+        return redirect(url_for("admin"))
+
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "UPDATE lessons "
+            "SET title = %s, content = %s, example_code = %s "
+            "WHERE id = %s",
+            (title, content, example_code, lesson_id)
+        )
+        if cursor.rowcount != 1:
+            db.rollback()
+            flash("Lesson not found.")
+            return redirect(url_for("admin"))
+        db.commit()
+        flash("Lesson updated successfully.")
+    except Exception:
+        db.rollback()
+        flash("Unable to update the lesson.")
+    finally:
+        cursor.close()
+        db.close()
+    return redirect(url_for("admin"))
+
+
+@app.route("/admin/problem/<int:problem_id>/update", methods=["POST"])
+def admin_update_problem(problem_id):
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    if require_admin_role() != "admin":
+        return "Forbidden", 403
+
+    title = request.form.get("title", "").strip()
+    description = request.form.get("description", "").strip()
+    starter_code = request.form.get("starter_code", "").strip()
+    if not title or len(title) > 100:
+        flash("Problem title is required and must be at most 100 characters.")
+        return redirect(url_for("admin"))
+    if not description:
+        flash("Problem description is required.")
+        return redirect(url_for("admin"))
+    if len(description) > 50000 or len(starter_code) > 50000:
+        flash("Problem description or starter code is too long.")
+        return redirect(url_for("admin"))
+
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "SELECT COUNT(*) FROM matches "
+            "WHERE problem_id = %s AND status = 'Active'",
+            (problem_id,)
+        )
+        if cursor.fetchone()[0] > 0:
+            db.rollback()
+            flash("Problem changes are blocked while an associated battle is active.")
+            return redirect(url_for("admin"))
+
+        cursor.execute(
+            "UPDATE problems "
+            "SET title = %s, description = %s, starter_code = %s "
+            "WHERE id = %s",
+            (title, description, starter_code, problem_id)
+        )
+        if cursor.rowcount != 1:
+            db.rollback()
+            flash("Coding problem not found.")
+            return redirect(url_for("admin"))
+        db.commit()
+        flash("Coding problem updated successfully.")
+    except Exception:
+        db.rollback()
+        flash("Unable to update the coding problem.")
+    finally:
+        cursor.close()
+        db.close()
+    return redirect(url_for("admin"))
 
 
 if __name__ == "__main__":

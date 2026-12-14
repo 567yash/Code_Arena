@@ -1,3 +1,57 @@
+function displayAchievementNotifications(notifications) {
+    if (!notifications || notifications.length === 0) {
+        return;
+    }
+
+    let container = document.getElementById("achievement-notification-container");
+    if (!container) {
+        container = document.createElement("div");
+        container.id = "achievement-notification-container";
+        container.className = "achievement-notification-container";
+        container.setAttribute("aria-live", "polite");
+        document.body.appendChild(container);
+    }
+
+    notifications.forEach(function (notification, index) {
+        window.setTimeout(function () {
+            const item = document.createElement("article");
+            item.className = "achievement-notification";
+            item.setAttribute("role", "status");
+
+            const title = document.createElement("strong");
+            title.textContent = notification.title || "Achievement Unlocked";
+            const description = document.createElement("span");
+            description.textContent = notification.description || "";
+
+            item.appendChild(title);
+            item.appendChild(description);
+            container.appendChild(item);
+
+            window.setTimeout(function () {
+                item.remove();
+            }, 5000);
+        }, index * 5200);
+    });
+}
+
+function initializeAchievementNotifications() {
+    const dataElement = document.getElementById("achievement-notifications");
+    if (!dataElement) {
+        return;
+    }
+    try {
+        displayAchievementNotifications(JSON.parse(dataElement.textContent || "[]"));
+    } catch (error) {
+        return;
+    }
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializeAchievementNotifications);
+} else {
+    initializeAchievementNotifications();
+}
+
 function startChallengeTimer() {
     const timerElement = document.getElementByById("challenge-timer");
     if (!timerElement) {
@@ -124,6 +178,29 @@ function startBattleTimer() {
             .then(function (timer) {
                 remaining = Number(timer.remaining_seconds || 0);
                 renderRemaining();
+                displayAchievementNotifications(timer.achievement_notifications);
+                if (timer.player_scores) {
+                    const teamAScore = document.getElementById("team-a-score");
+                    const teamBScore = document.getElementById("team-b-score");
+                    if (teamAScore) {
+                        teamAScore.textContent = String(timer.team_a_score || 0);
+                    }
+                    if (teamBScore) {
+                        teamBScore.textContent = String(timer.team_b_score || 0);
+                    }
+                    const playerScoreList = document.getElementById("battle-player-scores");
+                    if (playerScoreList) {
+                        playerScoreList.innerHTML = "";
+                        timer.player_scores.forEach(function (player) {
+                            const item = document.createElement("li");
+                            item.textContent =
+                                "Side " + player.side + " - " + player.username +
+                                ": " + player.score + " points, " +
+                                player.attempts + " attempts";
+                            playerScoreList.appendChild(item);
+                        });
+                    }
+                }
                 if (timer.status === "Completed") {
                     window.location.reload();
                 }
@@ -238,6 +315,7 @@ function setupBattleActions() {
                     return;
                 }
 
+                displayAchievementNotifications(result.data.achievement_notifications);
                 submissionStatus.textContent =
                     "Status: " + result.data.status +
                     "; Passed: " + result.data.passed + "/" + result.data.total +

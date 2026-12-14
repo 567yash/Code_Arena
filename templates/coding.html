@@ -9,12 +9,25 @@
 <body>
     <main>
         {% if battle_mode %}
-            <h1>1v1 Coding Battle - Room {{ battle_room.room_code }}</h1>
+            <h1>{{ "2v2" if battle_room.match_type == "2v2" else "1v1" }} Coding Battle - Room {{ battle_room.room_code }}</h1>
             <p><strong>Players:</strong>
                 {% for player in battle_room.players %}
                     {{ player[2] }}{% if not loop.last %} vs {% endif %}
                 {% endfor %}
             </p>
+            {% if battle_score %}
+                <h2>Scoreboard</h2>
+                <p><strong>Team A:</strong> <span id="team-a-score">{{ battle_score.team_a }}</span>
+                   <strong>Team B:</strong> <span id="team-b-score">{{ battle_score.team_b }}</span></p>
+                <ul id="battle-player-scores">
+                    {% for player in battle_score.players %}
+                        <li>Side {{ player[0] }} - {{ player[2] }}:
+                            {{ player[3] or 0 }} points,
+                            {{ player[4] or 0 }} attempts
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
             <p><strong>Status:</strong> {{ battle_room.status }}</p>
             <p>
                 <strong>Battle Time:</strong>
@@ -184,6 +197,7 @@
         <p><a href="{{ url_for('levels') }}">Back to Levels</a></p>
         {% endif %}
     </main>
+    <script id="achievement-notifications" type="application/json">{{ achievement_notifications|default([])|tojson }}</script>
     <script src="{{ url_for('static', filename='js/script.js') }}"></script>
 </body>
 </html>

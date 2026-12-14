@@ -97,9 +97,44 @@
                     <p><strong>Waiting for Opponent</strong></p>
                 {% else %}
                     <p><strong>Room Ready</strong></p>
+                    {% if team_room.status == "Waiting" %}
+                        <form action="{{ url_for('team_battle') }}" method="post">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="action" value="start_room">
+                            <input type="hidden" name="room_code" value="{{ team_room.room_code }}">
+                            <button type="submit">Start Battle</button>
+                        </form>
+                    {% endif %}
                 {% endif %}
 
-                <button type="button" disabled>Start Battle</button>
+                {% if team_room.result %}
+                    <h3>Match Result</h3>
+                    {% if team_room.result.winner_side == "Draw" %}
+                        <p><strong>Result:</strong> Draw</p>
+                    {% else %}
+                        <p><strong>Winning Team:</strong> Side {{ team_room.result.winner_side }}</p>
+                    {% endif %}
+                    <p><strong>Team A score:</strong> {{ team_room.result.team_a_score }}</p>
+                    <p><strong>Team B score:</strong> {{ team_room.result.team_b_score }}</p>
+                    <h4>Players</h4>
+                    <ul>
+                        {% for player in team_room.result.players %}
+                            <li>
+                                Side {{ player[3] }} - {{ player[5] }}:
+                                {{ player[6] or 0 }} points,
+                                {{ player[7] or 0 }} attempts,
+                                completion
+                                {% if player[8] is none %}not recorded{% else %}{{ player[8] }} seconds{% endif %}
+                                Earned XP: {{ player[10] or 0 }};
+                                Wins: {{ player[11] or 0 }};
+                                Losses: {{ player[12] or 0 }};
+                                Draws: {{ player[13] or 0 }};
+                                Rank: {{ player[14] or "Bronze" }}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                    <p><a href="{{ url_for('battle') }}">Return to Battle Page</a></p>
+                {% endif %}
             </section>
         {% endif %}
 
@@ -147,5 +182,7 @@
 
         <p><a href="{{ url_for('battle') }}">Back to Battles</a></p>
     </main>
+    <script id="achievement-notifications" type="application/json">{{ achievement_notifications|default([])|tojson }}</script>
+    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
 </body>
 </html>

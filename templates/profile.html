@@ -4,9 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Profile - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-    <main>
+    <main class="profile-page">
         <h1>Profile</h1>
 
         {% with messages = get_flashed_messages() %}
@@ -32,7 +33,58 @@
             <p>Draws: {{ profile_data.draws }}</p>
         {% endif %}
 
+        <section class="achievement-section" aria-label="Achievements">
+            <h2>Achievements</h2>
+            <p>
+                <strong>{{ achievement_summary.unlocked }}</strong>
+                of {{ achievement_summary.total }} unlocked
+                ({{ achievement_summary.progress }}%)
+            </p>
+            <div class="achievement-progress" aria-label="Achievement progress">
+                <span style="width: {{ achievement_summary.progress }}%"></span>
+            </div>
+
+            {% if achievements %}
+                <div class="achievement-grid">
+                    {% for achievement in achievements %}
+                        <article class="achievement-card {% if achievement.unlocked %}achievement-unlocked{% else %}achievement-locked{% endif %}">
+                            <header>
+                                <h3>{{ achievement.title }}</h3>
+                                <span class="achievement-status">
+                                    {% if achievement.unlocked %}Unlocked{% else %}Locked{% endif %}
+                                </span>
+                            </header>
+                            <p>{{ achievement.description }}</p>
+                            <p>
+                                <strong>Progress:</strong>
+                                {{ achievement.current_value }}/{{ achievement.required_value }}
+                                {% if achievement.unlocked %}
+                                    - Completed
+                                {% elif achievement.remaining_value == 0 %}
+                                    - Requirement not available
+                                {% else %}
+                                    - {{ achievement.remaining_value }} remaining
+                                {% endif %}
+                            </p>
+                            <div class="achievement-progress achievement-card-progress" aria-label="Progress for {{ achievement.title }}">
+                                <span style="width: {{ achievement.percent }}%"></span>
+                            </div>
+                            <p><strong>Completion:</strong> {{ achievement.percent }}%</p>
+                            <p><strong>Unlock requirement:</strong> {{ achievement.required_value }}</p>
+                            {% if achievement.unlocked %}
+                                <p><strong>Earned:</strong> {{ achievement.earned_at }}</p>
+                            {% endif %}
+                        </article>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p>No achievements are available.</p>
+            {% endif %}
+        </section>
+
         <p><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
     </main>
+    <script id="achievement-notifications" type="application/json">{{ achievement_notifications|default([])|tojson }}</script>
+    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
 </body>
 </html>

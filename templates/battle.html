@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Battle - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <main class="battle-selection-page">
+        <h1>Battle</h1>
+        <p>Select a battle mode.</p>
+
+        <section class="battle-options">
+            <article class="battle-option">
+                <h2>1v1 Coding Battle</h2>
+                <p>Create or join a solo coding battle room.</p>
+                <a class="battle-option-button" href="{{ url_for('solo_battle') }}">
+                    Open 1v1 Battle
+                </a>
+            </article>
+
+            <article class="battle-option">
+                <h2>2v2 Team Battle</h2>
+                <p>Create or join a team coding battle room.</p>
+                <a class="battle-option-button" href="{{ url_for('team_battle') }}">
+                    Open 2v2 Battle
+                </a>
+            </article>
+        </section>
+
+        <p><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
+    </main>
+    <script id="achievement-notifications" type="application/json">{{ achievement_notifications|default([])|tojson }}</script>
+    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <main class="admin-dashboard">
+        <h1>Admin Dashboard</h1>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <ul class="admin-flashes">
+                    {% for message in messages %}
+                        <li>{{ message }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+
+        {% if admin_stats %}
+            <section class="admin-summary" aria-label="CodeArena database summary">
+                <article class="admin-stat-card">
+                    <span>Total registered users</span>
+                    <strong>{{ admin_stats.total_users }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Total learning levels</span>
+                    <strong>{{ admin_stats.total_levels }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Total coding problems</span>
+                    <strong>{{ admin_stats.total_problems }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Total submissions</span>
+                    <strong>{{ admin_stats.total_submissions }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Accepted submissions</span>
+                    <strong>{{ admin_stats.accepted_submissions }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Total battles</span>
+                    <strong>{{ admin_stats.total_battles }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Active battles</span>
+                    <strong>{{ admin_stats.active_battles }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Completed battles</span>
+                    <strong>{{ admin_stats.completed_battles }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Cancelled battles</span>
+                    <strong>{{ admin_stats.cancelled_battles }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Total 1v1 battles</span>
+                    <strong>{{ admin_stats.total_1v1 }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Total 2v2 battles</span>
+                    <strong>{{ admin_stats.total_2v2 }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Achievement definitions</span>
+                    <strong>{{ admin_stats.achievement_definitions }}</strong>
+                </article>
+            </section>
+        {% else %}
+            <p>Admin statistics are unavailable.</p>
+        {% endif %}
+
+        <section class="admin-user-management" aria-label="Registered users">
+            <h2>User Management</h2>
+            <p><strong>Total registered users:</strong> {{ admin_stats.total_users if admin_stats else 0 }}</p>
+
+            <form class="admin-user-filters" method="get" action="{{ url_for('admin') }}">
+                <label for="admin-user-search">Search name or username</label>
+                <input id="admin-user-search" type="search" name="search"
+                       value="{{ search or '' }}" placeholder="Name or username">
+
+                <label for="admin-role-filter">Role</label>
+                <select id="admin-role-filter" name="role">
+                    <option value="all" {% if role_filter == "all" %}selected{% endif %}>All roles</option>
+                    <option value="user" {% if role_filter == "user" %}selected{% endif %}>User</option>
+                    <option value="admin" {% if role_filter == "admin" %}selected{% endif %}>Admin</option>
+                </select>
+                <button type="submit">Apply</button>
+            </form>
+
+            {% if users %}
+                <div class="admin-user-table-wrap">
+                    <table class="admin-user-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Name</th>
+                                <th>Username</th>
+                                <th>Email</th>
+                                <th>Role</th>
+                                <th>Registered</th>
+                                <th>Current level</th>
+                                <th>Total XP</th>
+                                <th>Rank</th>
+                                <th>Wins</th>
+                                <th>Losses</th>
+                                <th>Draws</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for user in users %}
+                                <tr>
+                                    <td>{{ user.id }}</td>
+                                    <td>{{ user.name }}</td>
+                                    <td>{{ user.username }}</td>
+                                    <td>{{ user.email }}</td>
+                                    <td>{{ user.role }}</td>
+                                    <td>{{ user.created_at or "-" }}</td>
+                                    <td>{% if user.current_level == 0 %}-{% else %}{{ user.current_level }}{% endif %}</td>
+                                    <td>{{ user.total_xp }}</td>
+                                    <td>{{ user.player_rank }}</td>
+                                    <td>{{ user.wins }}</td>
+                                    <td>{{ user.losses }}</td>
+                                    <td>{{ user.draws }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="admin-user-empty">
+                    No registered users match the selected search and role filters.
+                </p>
+            {% endif %}
+        </section>
+
+        <section class="admin-content-management" aria-label="Learning content">
+            <h2>Learning Content Management</h2>
+
+            <form class="admin-content-filters" method="get" action="{{ url_for('admin') }}">
+                <label for="admin-problem-search">Search problem title</label>
+                <input id="admin-problem-search" type="search" name="problem_search"
+                       value="{{ problem_search or '' }}" placeholder="Problem title">
+
+                <label for="admin-level-filter">Level</label>
+                <select id="admin-level-filter" name="level_filter">
+                    <option value="all" {% if level_filter == "all" %}selected{% endif %}>All levels</option>
+                    {% for level in levels %}
+                        <option value="{{ level.level_number }}"
+                                {% if level_filter == level.level_number|string %}selected{% endif %}>
+                            Level {{ level.level_number }} - {{ level.title }}
+                        </option>
+                    {% endfor %}
+                </select>
+
+                <label for="admin-difficulty-filter">Difficulty</label>
+                <select id="admin-difficulty-filter" name="difficulty_filter">
+                    <option value="all" {% if difficulty_filter == "all" %}selected{% endif %}>All difficulties</option>
+                    {% for difficulty in ["Beginner", "Easy", "Intermediate", "Advanced", "Expert", "Master"] %}
+                        <option value="{{ difficulty }}" {% if difficulty_filter == difficulty %}selected{% endif %}>{{ difficulty }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit">Apply</button>
+            </form>
+
+            {% if content_levels %}
+                <div class="admin-level-list">
+                    {% for level in content_levels %}
+                        <article class="admin-level-card">
+                            <header class="admin-level-header">
+                                <h3>Level {{ level.level_number }} - {{ level.title }}</h3>
+                                <span>{{ level.difficulty }}</span>
+                            </header>
+
+                            <section class="admin-content-block">
+                                <h4>Lesson</h4>
+                                {% if level.lessons %}
+                                    {% for lesson in level.lessons.values() %}
+                                        <form class="admin-edit-form"
+                                              action="{{ url_for('admin_update_lesson', lesson_id=lesson.id) }}"
+                                              method="post">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <label>Lesson title
+                                                <input type="text" name="title" value="{{ lesson.title }}" maxlength="100" required>
+                                            </label>
+                                            <label>Lesson content
+                                                <textarea name="content" rows="8" maxlength="50000" required>{{ lesson.content }}</textarea>
+                                            </label>
+                                            <label>Example code
+                                                <textarea name="example_code" rows="8" maxlength="50000">{{ lesson.example_code or "" }}</textarea>
+                                            </label>
+                                            <button type="submit">Update Lesson</button>
+                                        </form>
+                                    {% endfor %}
+                                {% else %}
+                                    <p class="admin-missing">Missing lesson content.</p>
+                                {% endif %}
+                            </section>
+
+                            <section class="admin-content-block">
+                                <h4>Coding Problem</h4>
+                                {% if level.problems %}
+                                    {% for problem in level.problems.values() %}
+                                        <form class="admin-edit-form"
+                                              action="{{ url_for('admin_update_problem', problem_id=problem.id) }}"
+                                              method="post">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            {% if problem.active_battle %}
+                                                <p class="admin-missing">Editing blocked: an associated battle is active.</p>
+                                            {% endif %}
+                                            <label>Problem title
+                                                <input type="text" name="title" value="{{ problem.title }}" maxlength="100" required>
+                                            </label>
+                                            <p><strong>Input format:</strong></p>
+                                            <pre><code>{{ problem.input_format or "-" }}</code></pre>
+                                            <p><strong>Output format:</strong></p>
+                                            <pre><code>{{ problem.output_format or "-" }}</code></pre>
+                                            <p><strong>Constraints:</strong></p>
+                                            <pre><code>{{ problem.constraints_text or "-" }}</code></pre>
+                                            <label>Problem description
+                                                <textarea name="description" rows="8" maxlength="50000" required>{{ problem.description }}</textarea>
+                                            </label>
+                                            <label>Starter code
+                                                <textarea name="starter_code" rows="10" maxlength="50000">{{ problem.starter_code or "" }}</textarea>
+                                            </label>
+                                            <button type="submit" {% if problem.active_battle %}disabled{% endif %}>Update Coding Problem</button>
+                                        </form>
+
+                                        <details class="admin-test-cases">
+                                            <summary>Test cases ({{ problem.test_cases|length }})</summary>
+                                            {% if problem.test_cases %}
+                                                {% for test_case in problem.test_cases %}
+                                                    <article>
+                                                        <h5>{{ "Hidden" if test_case.is_hidden else "Visible" }} test case</h5>
+                                                        <p><strong>Input:</strong></p>
+                                                        <pre><code>{{ test_case.input_data }}</code></pre>
+                                                        <p><strong>Expected output:</strong></p>
+                                                        <pre><code>{{ test_case.expected_output }}</code></pre>
+                                                    </article>
+                                                {% endfor %}
+                                            {% else %}
+                                                <p class="admin-missing">Missing test cases.</p>
+                                            {% endif %}
+                                        </details>
+                                    {% endfor %}
+                                {% else %}
+                                    <p class="admin-missing">Missing coding problem.</p>
+                                {% endif %}
+                            </section>
+
+                            <section class="admin-content-block">
+                                <h4>Scenario-based Brain Games</h4>
+                                {% if level.brain_games %}
+                                    {% for game in level.brain_games %}
+                                        <article class="admin-brain-game">
+                                            <p><strong>{{ game.question }}</strong></p>
+                                            <p>Type: {{ game.game_type }} | Time limit: {{ game.time_limit }} seconds | Reward: {{ game.reward_seconds }} seconds</p>
+                                            <ul>
+                                                {% for option in game.options %}
+                                                    <li>
+                                                        {{ option.option_text }}
+                                                        {% if option.is_correct %}<strong>(Correct answer)</strong>{% endif %}
+                                                    </li>
+                                                {% endfor %}
+                                            </ul>
+                                        </article>
+                                    {% endfor %}
+                                {% else %}
+                                    <p class="admin-missing">Missing scenario-based Brain Games.</p>
+                                {% endif %}
+                            </section>
+                        </article>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p class="admin-content-empty">No levels or problems match the selected filters.</p>
+            {% endif %}
+        </section>
+
+        <nav class="admin-navigation">
+            <a href="{{ url_for('dashboard') }}">Dashboard</a>
+        </nav>
+        <form action="{{ url_for('logout') }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit">Logout</button>
+        </form>
+    </main>
+</body>
+</html>
