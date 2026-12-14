@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Team Battle - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <main class="team-battle-page">
+        <h1>Team Battle</h1>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <ul>
+                    {% for message in messages %}
+                        <li>{{ message }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+
+        <section>
+            <h2>Create a Team</h2>
+            <form action="{{ url_for('team_battle') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="create">
+                <label for="team-name">Team Name</label>
+                <input id="team-name" name="team_name" type="text"
+                       maxlength="100" required>
+                <button type="submit">Create Team</button>
+            </form>
+        </section>
+
+        <section>
+            <h2>Join a Team</h2>
+            <form action="{{ url_for('team_battle') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="join">
+                <label for="team-id">Team ID</label>
+                <input id="team-id" name="team_id" type="number"
+                       min="1" required>
+                <button type="submit">Join Team</button>
+            </form>
+        </section>
+
+        {% if team %}
+            {% if session['user_id'] == team[2] and team_status == "Ready" %}
+                <section>
+                    <h2>Create 2v2 Battle Room</h2>
+                    <form action="{{ url_for('team_battle') }}" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="action" value="create_room">
+                        <input type="hidden" name="team_id" value="{{ team[0] }}">
+                        <button type="submit">Create 2v2 Room</button>
+                    </form>
+                </section>
+            {% endif %}
+        {% endif %}
+
+        <section>
+            <h2>Join 2v2 Battle Room</h2>
+            <form action="{{ url_for('team_battle') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="join_room">
+                {% if team %}
+                    <input type="hidden" name="team_id" value="{{ team[0] }}">
+                {% else %}
+                    <label for="battle-team-id">Team ID</label>
+                    <input id="battle-team-id" name="team_id" type="number"
+                           min="1" required>
+                {% endif %}
+                <label for="battle-room-code">Room Code</label>
+                <input id="battle-room-code" name="room_code" type="text"
+                       maxlength="20" autocomplete="off" required>
+                <button type="submit">Join Room</button>
+            </form>
+        </section>
+
+        {% if team_room %}
+            <section class="team-room">
+                <h2>2v2 Room {{ team_room.room_code }}</h2>
+                <p><strong>Status:</strong> {{ team_room.status }}</p>
+                <p><strong>Availability:</strong> {{ team_room.availability }}</p>
+
+                {% for room_team in team_room.teams %}
+                    <h3>Team {{ room_team.team_name }}</h3>
+                    <p><strong>Captain:</strong> {{ room_team.captain_username }}</p>
+                    <ul>
+                        {% for player in room_team.players %}
+                            <li>Side {{ player.side }}: {{ player.username }}</li>
+                        {% endfor %}
+                    </ul>
+                {% endfor %}
+
+                {% if team_room.availability == "Waiting for Opponent" %}
+                    <p><strong>Waiting for Opponent</strong></p>
+                {% else %}
+                    <p><strong>Room Ready</strong></p>
+                {% endif %}
+
+                <button type="button" disabled>Start Battle</button>
+            </section>
+        {% endif %}
+
+        {% if team %}
+            <section class="team-details">
+                <h2>{{ team[1] }}</h2>
+                <p><strong>Team ID:</strong> {{ team[0] }}</p>
+                <p><strong>Captain:</strong> {{ team[3] }}</p>
+                <p><strong>Status:</strong> {{ team_status }}</p>
+
+                <h3>Members</h3>
+                <ul>
+                    {% for member in team_members %}
+                        <li>
+                            {{ member[2] }}
+                            {% if member[1] == team[2] %}(Captain){% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+
+                {% if session['user_id'] == team[2] %}
+                    {% for member in team_members %}
+                        {% if member[1] != team[2] %}
+                            <form action="{{ url_for('team_battle') }}" method="post">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="action" value="remove">
+                                <input type="hidden" name="team_id" value="{{ team[0] }}">
+                                <input type="hidden" name="member_id" value="{{ member[1] }}">
+                                <button type="submit">Remove {{ member[2] }}</button>
+                            </form>
+                        {% endif %}
+                    {% endfor %}
+                {% else %}
+                    <form action="{{ url_for('team_battle') }}" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="action" value="leave">
+                        <input type="hidden" name="team_id" value="{{ team[0] }}">
+                        <button type="submit">Leave Team</button>
+                    </form>
+                {% endif %}
+
+                <button type="button" disabled>Start Battle</button>
+            </section>
+        {% endif %}
+
+        <p><a href="{{ url_for('battle') }}">Back to Battles</a></p>
+    </main>
+</body>
+</html>

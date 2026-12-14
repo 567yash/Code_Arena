@@ -82,3 +82,27 @@
     border: 1px solid #d9d9d9;
     padding: 16px;
 }
+
+.team-battle-page {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 24px;
+}
+
+.team-battle-page section {
+    margin-bottom: 24px;
+}
+
+.team-battle-page form {
+    margin-bottom: 12px;
+}
+
+.team-details {
+    border: 1px solid #d9d9d9;
+    padding: 16px;
+}
+
+.team-room {
+    border: 1px solid #d9d9d9;
+    padding: 16px;
+}

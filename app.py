@@ -4,6 +4,7 @@ import time
 import random
 import secrets
 import string
+import threading
 from pathlib import Path
 
 from flask import Flask, flash, jsonify, redirect, render_template, request, session, url_for
@@ -44,6 +45,7 @@ def sweep_expired_battles():
             "JOIN levels l ON l.id = p.level_id "
             "JOIN match_players mp ON mp.match_id = m.id "
             "WHERE m.status = 'Active' "
+            "AND m.match_type = '1v1' "
             "AND m.start_time IS NOT NULL "
             "AND UNIX_TIMESTAMP(NOW()) >= "
             "UNIX_TIMESTAMP(m.start_time) + COALESCE(l.time_limit, 300) "
@@ -56,9 +58,110 @@ def sweep_expired_battles():
         cursor.close()
         db.close()
 
-    for expired_match_id in expired_match_ids:
-        finalize_battle(expired_match_id)
-    return None
+
+_battle_deadline_worker_lock = threading.Lock()
+_battle_deadline_worker_started = False
+
+
+def recover_abandoned_pending_submissions():
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "UPDATE submissions s "
+            "JOIN matches m ON m.id = s.match_id "
+            "JOIN problems p ON p.id = m.problem_id "
+            "JOIN levels l ON l.id = p.level_id "
+            "SET s.status = 'Time Limit Exceeded' "
+            "WHERE s.status = 'Pending' "
+            "AND m.match_type = '1v1' "
+            "AND m.status = 'Active' "
+            "AND UNIX_TIMESTAMP(s.submitted_at) <= "
+            "UNIX_TIMESTAMP(m.start_time) + COALESCE(l.time_limit, 300) "
+            "AND UNIX_TIMESTAMP(NOW()) >= "
+            "UNIX_TIMESTAMP(m.start_time) + COALESCE(l.time_limit, 300) + 60"
+        )
+        db.commit()
+        return cursor.rowcount
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+        db.close()
+
+
+def sweep_expired_1v1_matches():
+    recover_abandoned_pending_submissions()
+
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "SELECT m.id "
+            "FROM matches m "
+            "JOIN problems p ON p.id = m.problem_id "
+            "JOIN levels l ON l.id = p.level_id "
+            "WHERE m.match_type = '1v1' "
+            "AND m.status = 'Active' "
+            "AND m.start_time IS NOT NULL "
+            "AND UNIX_TIMESTAMP(NOW()) >= "
+            "UNIX_TIMESTAMP(m.start_time) + COALESCE(l.time_limit, 300)"
+        )
+        expired_match_ids = [row[0] for row in cursor.fetchall()]
+    except Exception:
+        raise
+    finally:
+        cursor.close()
+        db.close()
+
+    for match_id in expired_match_ids:
+        try:
+            finalize_battle(match_id)
+        except Exception:
+            app.logger.exception(
+                "Unable to finalize expired 1v1 battle %s",
+                match_id
+            )
+
+
+def battle_deadline_worker():
+    with app.app_context():
+        while True:
+            try:
+                sweep_expired_1v1_matches()
+            except Exception:
+                app.logger.exception(
+                    "Expired 1v1 battle deadline sweep failed"
+                )
+            time.sleep(5)
+
+
+def start_battle_deadline_worker(debug_mode=False):
+    global _battle_deadline_worker_started
+
+    if debug_mode and os.environ.get("WERKZEUG_RUN_MAIN") != "true":
+        return
+
+    with _battle_deadline_worker_lock:
+        if _battle_deadline_worker_started:
+            return
+        _battle_deadline_worker_started = True
+
+    worker = threading.Thread(
+        target=battle_deadline_worker,
+        name="codearena-battle-deadline-worker",
+        daemon=True
+    )
+    worker.start()
+
+    with app.app_context():
+        try:
+            sweep_expired_1v1_matches()
+        except Exception:
+            app.logger.exception(
+                "Immediate expired 1v1 battle sweep failed"
+            )
 
 
 def get_challenge_deadline(level_id, time_limit, create_if_missing=True):
@@ -1366,6 +1469,7 @@ def finalize_battle(match_id):
             "JOIN problems p ON p.id = m.problem_id "
             "JOIN levels l ON l.id = p.level_id "
             "WHERE m.id = %s "
+            "AND m.match_type = '1v1' "
             "FOR UPDATE",
             (match_id,)
         )
@@ -1890,6 +1994,229 @@ def solo_battle():
         if request.method == "POST":
             action = request.form.get("action", "")
 
+            if action == "__disabled_create_team_room__":
+                team_id = request.form.get("team_id", type=int)
+                if not team_id:
+                    flash("Select a valid team.")
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT id, team_name, created_by "
+                    "FROM teams WHERE id = %s FOR UPDATE",
+                    (team_id,)
+                )
+                team = cursor.fetchone()
+                if not team:
+                    flash("Team not found.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+                if team[2] != current_user_id:
+                    flash("Only the team captain can create a battle room.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT tm.user_id "
+                    "FROM team_members tm "
+                    "WHERE tm.team_id = %s "
+                    "ORDER BY tm.user_id "
+                    "FOR UPDATE",
+                    (team_id,)
+                )
+                members = [row[0] for row in cursor.fetchall()]
+                if len(members) != 2:
+                    flash("The team must have exactly two members.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT 1 "
+                    "FROM match_players mp "
+                    "JOIN matches m ON m.id = mp.match_id "
+                    "WHERE mp.team_id = %s "
+                    "AND m.status IN ('Waiting', 'Active')",
+                    (team_id,)
+                )
+                if cursor.fetchone():
+                    flash("The team is already participating in a battle.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT id FROM problems ORDER BY id ASC LIMIT 1"
+                )
+                problem = cursor.fetchone()
+                if not problem:
+                    flash("A coding problem is required before creating a battle room.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+
+                room_code = "".join(
+                    secrets.choice(string.ascii_uppercase + string.digits)
+                    for _ in range(8)
+                )
+                cursor.execute(
+                    "SELECT id FROM matches "
+                    "WHERE room_code = %s FOR UPDATE",
+                    (room_code,)
+                )
+                while cursor.fetchone():
+                    room_code = "".join(
+                        secrets.choice(string.ascii_uppercase + string.digits)
+                        for _ in range(8)
+                    )
+                    cursor.execute(
+                        "SELECT id FROM matches "
+                        "WHERE room_code = %s FOR UPDATE",
+                        (room_code,)
+                    )
+
+                cursor.execute(
+                    "INSERT INTO matches "
+                    "(room_code, match_type, problem_id, status) "
+                    "VALUES (%s, '2v2', %s, 'Waiting')",
+                    (room_code, problem[0])
+                )
+                match_id = cursor.lastrowid
+
+                for member_id in members:
+                    cursor.execute(
+                        "INSERT INTO match_players "
+                        "(match_id, user_id, team_id, side, score, attempts, "
+                        "completion_time, bonus_seconds, result) "
+                        "VALUES (%s, %s, %s, 'A', 0, 0, NULL, 0, 'Pending')",
+                        (match_id, member_id, team_id)
+                    )
+
+                db.commit()
+                session["team_battle_match_id"] = match_id
+                flash("2v2 battle room created.")
+                return redirect(url_for(
+                    "team_battle",
+                    match_room_code=room_code
+                ))
+
+            if action == "__disabled_join_team_room__":
+                room_code = request.form.get("room_code", "").strip().upper()
+                team_id = request.form.get("team_id", type=int)
+                if not room_code:
+                    flash("Enter a room code.")
+                    return redirect(url_for("team_battle"))
+                if not team_id:
+                    flash("Select a valid team.")
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT id, match_type, status "
+                    "FROM matches WHERE room_code = %s FOR UPDATE",
+                    (room_code,)
+                )
+                match = cursor.fetchone()
+                if not match:
+                    flash("The room code is invalid.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+                if match[1] != "2v2":
+                    flash("This is not a 2v2 battle room.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+                if match[2] != "Waiting":
+                    flash("This battle room is not available to join.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT id, team_name, created_by "
+                    "FROM teams WHERE id = %s FOR UPDATE",
+                    (team_id,)
+                )
+                joining_team = cursor.fetchone()
+                if not joining_team:
+                    flash("Team not found.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+                if joining_team[2] != current_user_id:
+                    flash("Only the team captain can join a battle room.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT tm.user_id "
+                    "FROM team_members tm "
+                    "WHERE tm.team_id = %s "
+                    "ORDER BY tm.user_id "
+                    "FOR UPDATE",
+                    (team_id,)
+                )
+                joining_members = [row[0] for row in cursor.fetchall()]
+                if len(joining_members) != 2:
+                    flash("The team must have exactly two members.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT team_id, user_id, side "
+                    "FROM match_players "
+                    "WHERE match_id = %s "
+                    "ORDER BY side, user_id "
+                    "FOR UPDATE",
+                    (match[0],)
+                )
+                existing_players = cursor.fetchall()
+                existing_team_ids = {
+                    row[0] for row in existing_players if row[0] is not None
+                }
+                existing_user_ids = {row[1] for row in existing_players}
+
+                if team_id in existing_team_ids:
+                    flash("This team has already joined the room.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+                if len(existing_team_ids) == 2 or len(existing_players) >= 4:
+                    flash("This battle room is full.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+                if len(existing_team_ids) != 1 or len(existing_players) != 2:
+                    flash("This room is not in a valid waiting state.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+                if set(joining_members) & existing_user_ids:
+                    flash("Overlapping players cannot join both teams.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+
+                for member_id in joining_members:
+                    cursor.execute(
+                        "SELECT 1 "
+                        "FROM match_players mp "
+                        "JOIN matches m ON m.id = mp.match_id "
+                        "WHERE mp.user_id = %s "
+                        "AND m.status IN ('Waiting', 'Active') "
+                        "AND m.id <> %s",
+                        (member_id, match[0])
+                    )
+                    if cursor.fetchone():
+                        flash("One or more team members are already in a battle.")
+                        db.rollback()
+                        return redirect(url_for("team_battle"))
+
+                for member_id in joining_members:
+                    cursor.execute(
+                        "INSERT INTO match_players "
+                        "(match_id, user_id, team_id, side, score, attempts, "
+                        "completion_time, bonus_seconds, result) "
+                        "VALUES (%s, %s, %s, 'B', 0, 0, NULL, 0, 'Pending')",
+                        (match[0], member_id, team_id)
+                    )
+
+                db.commit()
+                session["team_battle_match_id"] = match[0]
+                flash("Joined 2v2 battle room.")
+                return redirect(url_for(
+                    "team_battle",
+                    match_room_code=room_code
+                ))
+
             if action == "create":
                 cursor.execute(
                     "SELECT id FROM problems ORDER BY id ASC LIMIT 1"
@@ -2255,9 +2582,543 @@ def solo_battle():
             db.close()
 
 
+def create_team_battle_room(cursor, db, current_user_id):
+    team_id = request.form.get("team_id", type=int)
+    if not team_id:
+        flash("Select a valid team.")
+        return redirect(url_for("team_battle"))
+
+    cursor.execute(
+        "SELECT id, team_name, created_by "
+        "FROM teams WHERE id = %s FOR UPDATE",
+        (team_id,)
+    )
+    team = cursor.fetchone()
+    if not team:
+        flash("Team not found.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+    if team[2] != current_user_id:
+        flash("Only the team captain can create a battle room.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+
+    cursor.execute(
+        "SELECT tm.user_id "
+        "FROM team_members tm "
+        "WHERE tm.team_id = %s "
+        "ORDER BY tm.user_id "
+        "FOR UPDATE",
+        (team_id,)
+    )
+    members = [row[0] for row in cursor.fetchall()]
+    if len(members) != 2:
+        flash("The team must have exactly two members.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+
+    cursor.execute(
+        "SELECT 1 FROM match_players mp "
+        "JOIN matches m ON m.id = mp.match_id "
+        "WHERE mp.team_id = %s "
+        "AND m.status IN ('Waiting', 'Active')",
+        (team_id,)
+    )
+    if cursor.fetchone():
+        flash("The team is already participating in a battle.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+
+    cursor.execute("SELECT id FROM problems ORDER BY id ASC LIMIT 1")
+    problem = cursor.fetchone()
+    if not problem:
+        flash("A coding problem is required before creating a battle room.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+
+    room_code = "".join(
+        secrets.choice(string.ascii_uppercase + string.digits)
+        for _ in range(8)
+    )
+    cursor.execute(
+        "SELECT id FROM matches "
+        "WHERE room_code = %s FOR UPDATE",
+        (room_code,)
+    )
+    while cursor.fetchone():
+        room_code = "".join(
+            secrets.choice(string.ascii_uppercase + string.digits)
+            for _ in range(8)
+        )
+        cursor.execute(
+            "SELECT id FROM matches "
+            "WHERE room_code = %s FOR UPDATE",
+            (room_code,)
+        )
+
+    cursor.execute(
+        "INSERT INTO matches "
+        "(room_code, match_type, problem_id, status) "
+        "VALUES (%s, '2v2', %s, 'Waiting')",
+        (room_code, problem[0])
+    )
+    match_id = cursor.lastrowid
+    for member_id in members:
+        cursor.execute(
+            "INSERT INTO match_players "
+            "(match_id, user_id, team_id, side, score, attempts, "
+            "completion_time, bonus_seconds, result) "
+            "VALUES (%s, %s, %s, 'A', 0, 0, NULL, 0, 'Pending')",
+            (match_id, member_id, team_id)
+        )
+
+    db.commit()
+    session["team_battle_match_id"] = match_id
+    flash("2v2 battle room created.")
+    return redirect(url_for("team_battle", match_room_code=room_code))
+
+
+def join_team_battle_room(cursor, db, current_user_id):
+    room_code = request.form.get("room_code", "").strip().upper()
+    team_id = request.form.get("team_id", type=int)
+    if not room_code:
+        flash("Enter a room code.")
+        return redirect(url_for("team_battle"))
+    if not team_id:
+        flash("Select a valid team.")
+        return redirect(url_for("team_battle"))
+
+    cursor.execute(
+        "SELECT id, match_type, status "
+        "FROM matches WHERE room_code = %s FOR UPDATE",
+        (room_code,)
+    )
+    match = cursor.fetchone()
+    if not match:
+        flash("The room code is invalid.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+    if match[1] != "2v2":
+        flash("This is not a 2v2 battle room.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+    if match[2] != "Waiting":
+        flash("This battle room is not available to join.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+
+    cursor.execute(
+        "SELECT id, team_name, created_by "
+        "FROM teams WHERE id = %s FOR UPDATE",
+        (team_id,)
+    )
+    team = cursor.fetchone()
+    if not team:
+        flash("Team not found.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+    if team[2] != current_user_id:
+        flash("Only the team captain can join a battle room.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+
+    cursor.execute(
+        "SELECT tm.user_id FROM team_members tm "
+        "WHERE tm.team_id = %s "
+        "ORDER BY tm.user_id "
+        "FOR UPDATE",
+        (team_id,)
+    )
+    joining_members = [row[0] for row in cursor.fetchall()]
+    if len(joining_members) != 2:
+        flash("The team must have exactly two members.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+
+    cursor.execute(
+        "SELECT team_id, user_id, side "
+        "FROM match_players "
+        "WHERE match_id = %s "
+        "ORDER BY side, user_id "
+        "FOR UPDATE",
+        (match[0],)
+    )
+    existing_players = cursor.fetchall()
+    existing_team_ids = {
+        row[0] for row in existing_players if row[0] is not None
+    }
+    existing_user_ids = {row[1] for row in existing_players}
+
+    if team_id in existing_team_ids:
+        flash("This team has already joined the room.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+    if len(existing_team_ids) == 2 or len(existing_players) >= 4:
+        flash("This battle room is full.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+    if len(existing_team_ids) != 1 or len(existing_players) != 2:
+        flash("This room is not in a valid waiting state.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+    if set(joining_members) & existing_user_ids:
+        flash("Overlapping players cannot join both teams.")
+        db.rollback()
+        return redirect(url_for("team_battle"))
+
+    for member_id in joining_members:
+        cursor.execute(
+            "SELECT 1 FROM match_players mp "
+            "JOIN matches m ON m.id = mp.match_id "
+            "WHERE mp.user_id = %s "
+            "AND m.status IN ('Waiting', 'Active') "
+            "AND m.id <> %s",
+            (member_id, match[0])
+        )
+        if cursor.fetchone():
+            flash("One or more team members are already in a battle.")
+            db.rollback()
+            return redirect(url_for("team_battle"))
+
+    for member_id in joining_members:
+        cursor.execute(
+            "INSERT INTO match_players "
+            "(match_id, user_id, team_id, side, score, attempts, "
+            "completion_time, bonus_seconds, result) "
+            "VALUES (%s, %s, %s, 'B', 0, 0, NULL, 0, 'Pending')",
+            (match[0], member_id, team_id)
+        )
+
+    db.commit()
+    session["team_battle_match_id"] = match[0]
+    flash("Joined 2v2 battle room.")
+    return redirect(url_for("team_battle", match_room_code=room_code))
+
+
 @app.route("/team_battle")
+@app.route("/team_battle", methods=["GET", "POST"])
 def team_battle():
-    return render_template("team_battle.html")
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    db = None
+    cursor = None
+
+    try:
+        db = get_db()
+        cursor = db.cursor()
+        current_user_id = session["user_id"]
+
+        if request.method == "POST":
+            action = request.form.get("action", "")
+
+            if action == "create_room":
+                return create_team_battle_room(
+                    cursor, db, current_user_id
+                )
+
+            if action == "join_room":
+                return join_team_battle_room(
+                    cursor, db, current_user_id
+                )
+
+            if action == "create":
+                team_name = " ".join(
+                    request.form.get("team_name", "").split()
+                )
+                if not team_name:
+                    flash("Team name is required.")
+                    return redirect(url_for("team_battle"))
+                if len(team_name) > 100:
+                    flash("Team name must be 100 characters or fewer.")
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "INSERT INTO teams (team_name, created_by) "
+                    "VALUES (%s, %s)",
+                    (team_name, current_user_id)
+                )
+                team_id = cursor.lastrowid
+                cursor.execute(
+                    "INSERT INTO team_members (team_id, user_id) "
+                    "VALUES (%s, %s)",
+                    (team_id, current_user_id)
+                )
+                db.commit()
+                session["active_team_id"] = team_id
+                flash("Team created.")
+                return redirect(url_for("team_battle"))
+
+            if action == "join":
+                team_id = request.form.get("team_id", type=int)
+                if not team_id:
+                    flash("Enter a valid team ID.")
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT id, team_name, created_by "
+                    "FROM teams WHERE id = %s "
+                    "FOR UPDATE",
+                    (team_id,)
+                )
+                team = cursor.fetchone()
+                if not team:
+                    flash("Team not found.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT COUNT(*) "
+                    "FROM team_members "
+                    "WHERE team_id = %s",
+                    (team_id,)
+                )
+                member_count = cursor.fetchone()[0]
+
+                cursor.execute(
+                    "SELECT 1 FROM team_members "
+                    "WHERE team_id = %s AND user_id = %s",
+                    (team_id, current_user_id)
+                )
+                if cursor.fetchone():
+                    session["active_team_id"] = team_id
+                    db.commit()
+                    flash("You are already a member of this team.")
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT 1 "
+                    "FROM match_players mp "
+                    "JOIN matches m ON m.id = mp.match_id "
+                    "WHERE mp.team_id = %s "
+                    "AND m.status IN ('Waiting', 'Active')",
+                    (team_id,)
+                )
+                if cursor.fetchone():
+                    db.rollback()
+                    flash("Membership cannot change while a team battle is waiting or active.")
+                    return redirect(url_for("team_battle"))
+
+                if member_count >= 2:
+                    db.rollback()
+                    flash("This team is full.")
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "INSERT INTO team_members (team_id, user_id) "
+                    "VALUES (%s, %s)",
+                    (team_id, current_user_id)
+                )
+                db.commit()
+                session["active_team_id"] = team_id
+                flash("Joined team.")
+                return redirect(url_for("team_battle"))
+
+            if action in ("leave", "remove"):
+                team_id = request.form.get("team_id", type=int)
+                if not team_id:
+                    flash("Team not found.")
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT id, created_by "
+                    "FROM teams WHERE id = %s "
+                    "FOR UPDATE",
+                    (team_id,)
+                )
+                team = cursor.fetchone()
+                if not team:
+                    flash("Team not found.")
+                    db.rollback()
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "SELECT 1 "
+                    "FROM match_players mp "
+                    "JOIN matches m ON m.id = mp.match_id "
+                    "WHERE mp.team_id = %s "
+                    "AND m.status IN ('Waiting', 'Active')",
+                    (team_id,)
+                )
+                if cursor.fetchone():
+                    db.rollback()
+                    flash("Membership cannot change while a team battle is waiting or active.")
+                    return redirect(url_for("team_battle"))
+
+                if action == "leave":
+                    if current_user_id == team[1]:
+                        db.rollback()
+                        flash("The captain cannot leave the team.")
+                        return redirect(url_for("team_battle"))
+
+                    cursor.execute(
+                        "DELETE FROM team_members "
+                        "WHERE team_id = %s AND user_id = %s",
+                        (team_id, current_user_id)
+                    )
+                    if cursor.rowcount != 1:
+                        db.rollback()
+                        flash("You are not a member of this team.")
+                        return redirect(url_for("team_battle"))
+
+                    db.commit()
+                    session.pop("active_team_id", None)
+                    flash("You left the team.")
+                    return redirect(url_for("team_battle"))
+
+                if current_user_id != team[1]:
+                    db.rollback()
+                    flash("Only the captain can remove a member.")
+                    return redirect(url_for("team_battle"))
+
+                member_id = request.form.get("member_id", type=int)
+                if not member_id or member_id == current_user_id:
+                    db.rollback()
+                    flash("A valid other member is required.")
+                    return redirect(url_for("team_battle"))
+
+                cursor.execute(
+                    "DELETE FROM team_members "
+                    "WHERE team_id = %s AND user_id = %s",
+                    (team_id, member_id)
+                )
+                if cursor.rowcount != 1:
+                    db.rollback()
+                    flash("The selected user is not a team member.")
+                    return redirect(url_for("team_battle"))
+
+                db.commit()
+                flash("Team member removed.")
+                return redirect(url_for("team_battle"))
+
+            flash("Unknown team action.")
+            db.rollback()
+            return redirect(url_for("team_battle"))
+
+        active_team_id = request.args.get("team_id", type=int)
+        if not active_team_id:
+            active_team_id = session.get("active_team_id")
+
+        team = None
+        if active_team_id:
+            cursor.execute(
+                "SELECT t.id, t.team_name, t.created_by, u.username "
+                "FROM teams t "
+                "JOIN users u ON u.id = t.created_by "
+                "WHERE t.id = %s",
+                (active_team_id,)
+            )
+            team = cursor.fetchone()
+
+        team_members = []
+        if team:
+            cursor.execute(
+                "SELECT tm.team_id, tm.user_id, u.username "
+                "FROM team_members tm "
+                "JOIN users u ON u.id = tm.user_id "
+                "WHERE tm.team_id = %s "
+                "ORDER BY CASE WHEN tm.user_id = %s THEN 0 ELSE 1 END, "
+                "u.username ASC",
+                (team[0], team[2])
+            )
+            team_members = cursor.fetchall()
+
+            if not any(member[1] == current_user_id for member in team_members):
+                team = None
+                team_members = []
+                session.pop("active_team_id", None)
+
+        team_status = None
+        if team:
+            team_status = "Ready" if len(team_members) == 2 else "Waiting"
+
+        team_room = None
+        room_code = request.args.get("match_room_code", "").strip().upper()
+        team_match_id = session.get("team_battle_match_id")
+
+        if room_code:
+            cursor.execute(
+                "SELECT id, room_code, match_type, status "
+                "FROM matches WHERE room_code = %s",
+                (room_code,)
+            )
+            team_match = cursor.fetchone()
+        elif team_match_id:
+            cursor.execute(
+                "SELECT id, room_code, match_type, status "
+                "FROM matches WHERE id = %s",
+                (team_match_id,)
+            )
+            team_match = cursor.fetchone()
+        else:
+            team_match = None
+
+        if team_match and team_match[2] == "2v2":
+            cursor.execute(
+                "SELECT mp.side, mp.team_id, tm.team_name, "
+                "tm.created_by, captain.username, mp.user_id, u.username "
+                "FROM match_players mp "
+                "JOIN teams tm ON tm.id = mp.team_id "
+                "JOIN users u ON u.id = mp.user_id "
+                "JOIN users captain ON captain.id = tm.created_by "
+                "WHERE mp.match_id = %s "
+                "ORDER BY mp.side ASC, mp.user_id ASC",
+                (team_match[0],)
+            )
+            room_players = cursor.fetchall()
+
+            if any(player[5] == current_user_id for player in room_players):
+                team_ids = {player[1] for player in room_players}
+                team_rooms = {}
+                for player in room_players:
+                    team_rooms.setdefault(player[1], {
+                        "team_id": player[1],
+                        "team_name": player[2],
+                        "captain_username": player[4],
+                        "players": []
+                    })
+                    team_rooms[player[1]]["players"].append({
+                        "side": player[0],
+                        "user_id": player[5],
+                        "username": player[6]
+                    })
+
+                team_room = {
+                    "match_id": team_match[0],
+                    "room_code": team_match[1],
+                    "status": team_match[3],
+                    "availability": (
+                        "Room Ready"
+                        if len(team_ids) == 2 and len(room_players) == 4
+                        else "Waiting for Opponent"
+                    ),
+                    "teams": list(team_rooms.values())
+                }
+                session["team_battle_match_id"] = team_match[0]
+
+        return render_template(
+            "team_battle.html",
+            team=team,
+            team_members=team_members,
+            team_status=team_status,
+            team_room=team_room
+        )
+
+    except IntegrityError:
+        if db:
+            db.rollback()
+        flash("The team could not be updated.")
+        return redirect(url_for("team_battle"))
+    except Exception:
+        if db:
+            db.rollback()
+        flash("Unable to load or update the team.")
+        return redirect(url_for("team_battle"))
+    finally:
+        if cursor:
+            cursor.close()
+        if db:
+            db.close()
 
 
 @app.route("/leaderboard")
@@ -2586,4 +3447,7 @@ def admin():
 
 
 if __name__ == "__main__":
+    start_battle_deadline_worker(debug_mode=True)
     app.run(debug=True)
+else:
+    start_battle_deadline_worker(debug_mode=False)
