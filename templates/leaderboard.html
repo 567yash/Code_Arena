@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leaderboard - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <main class="leaderboard-page">
+        <h1>Leaderboard</h1>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <ul>
+                    {% for message in messages %}
+                        <li>{{ message }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+
+        {% if logged_in_position %}
+            <p class="current-user-position">
+                {{ logged_in_username }} is in leaderboard position {{ logged_in_position }}.
+            </p>
+        {% endif %}
+
+        {% if leaderboard_entries %}
+            <div class="leaderboard-table-wrap">
+                <table class="leaderboard-table">
+                    <thead>
+                        <tr>
+                            <th>Position</th>
+                            <th>Username</th>
+                            <th>Current Level</th>
+                            <th>Player Rank</th>
+                            <th>Total XP</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for entry in leaderboard_entries %}
+                            <tr{% if entry.is_current_user %} class="current-user-row"{% endif %}>
+                                <td>
+                                    {% if entry.position == 1 %}
+                                        <span aria-label="Gold medal">🥇</span>
+                                    {% elif entry.position == 2 %}
+                                        <span aria-label="Silver medal">🥈</span>
+                                    {% elif entry.position == 3 %}
+                                        <span aria-label="Bronze medal">🥉</span>
+                                    {% endif %}
+                                    {{ entry.position }}
+                                </td>
+                                <td>{{ entry.username }}</td>
+                                <td>{{ entry.current_level }}</td>
+                                <td>{{ entry.player_rank }}</td>
+                                <td>{{ entry.total_xp }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p>No leaderboard data is available.</p>
+        {% endif %}
+
+        <p><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
+    </main>
+</body>
+</html>

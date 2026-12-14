@@ -1,0 +1,84 @@
+.leaderboard-page {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 24px;
+}
+
+.current-user-position {
+    font-weight: 700;
+}
+
+.leaderboard-table-wrap {
+    overflow-x: auto;
+}
+
+.leaderboard-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.leaderboard-table th,
+.leaderboard-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #d9d9d9;
+    text-align: left;
+}
+
+.leaderboard-table th {
+    font-weight: 700;
+}
+
+.leaderboard-table .current-user-row {
+    background: #fff3b0;
+    font-weight: 700;
+}
+
+.friends-page {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 24px;
+}
+
+.friends-page section {
+    margin-bottom: 24px;
+}
+
+.friends-list {
+    list-style: none;
+    padding: 0;
+}
+
+.friends-list li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid #d9d9d9;
+}
+
+.friends-list form {
+    display: inline;
+}
+
+.friend-status {
+    font-weight: 700;
+}
+
+.battle-room-page {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 24px;
+}
+
+.battle-room-page section {
+    margin-bottom: 24px;
+}
+
+.battle-room-page form {
+    margin-bottom: 12px;
+}
+
+.battle-room {
+    border: 1px solid #d9d9d9;
+    padding: 16px;
+}

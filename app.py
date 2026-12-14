@@ -2,6 +2,8 @@ import os
 import re
 import time
 import random
+import secrets
+import string
 from pathlib import Path
 
 from flask import Flask, flash, redirect, render_template, request, session, url_for
@@ -1251,8 +1253,366 @@ def battle():
 
 
 @app.route("/solo_battle")
+@app.route("/solo_battle", methods=["GET", "POST"])
 def solo_battle():
-    return render_template("solo_battle.html")
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    db = None
+    cursor = None
+
+    try:
+        db = get_db()
+        cursor = db.cursor()
+        current_user_id = session["user_id"]
+
+        if request.method == "POST":
+            action = request.form.get("action", "")
+
+            if action == "create":
+                cursor.execute(
+                    "SELECT id FROM problems ORDER BY id ASC LIMIT 1"
+                )
+                problem = cursor.fetchone()
+                if not problem:
+                    db.rollback()
+                    flash("A coding problem is required before creating a battle room.")
+                    return redirect(url_for("solo_battle"))
+
+                room_code = "".join(
+                    secrets.choice(string.ascii_uppercase + string.digits)
+                    for _ in range(8)
+                )
+
+                cursor.execute(
+                    "SELECT id FROM matches WHERE room_code = %s FOR UPDATE",
+                    (room_code,)
+                )
+                while cursor.fetchone():
+                    room_code = "".join(
+                        secrets.choice(string.ascii_uppercase + string.digits)
+                        for _ in range(8)
+                    )
+                    cursor.execute(
+                        "SELECT id FROM matches WHERE room_code = %s FOR UPDATE",
+                        (room_code,)
+                    )
+
+                cursor.execute(
+                    "INSERT INTO matches "
+                    "(room_code, match_type, problem_id, status) "
+                    "VALUES (%s, '1v1', %s, 'Waiting')",
+                    (room_code, problem[0])
+                )
+                match_id = cursor.lastrowid
+
+                cursor.execute(
+                    "INSERT INTO match_players "
+                    "(match_id, user_id, team_id, side, score, attempts, "
+                    "completion_time, bonus_seconds, result) "
+                    "VALUES (%s, %s, NULL, 'A', 0, 0, NULL, 0, 'Pending')",
+                    (match_id, current_user_id)
+                )
+                db.commit()
+                session["solo_battle_match_id"] = match_id
+                return redirect(url_for("solo_battle", room_code=room_code))
+
+            if action == "start":
+                room_code = request.form.get("room_code", "").strip().upper()
+                if not room_code:
+                    flash("Enter a room code.")
+                    return redirect(url_for("solo_battle"))
+
+                cursor.execute(
+                    "SELECT id, room_code, match_type, problem_id, status "
+                    "FROM matches WHERE room_code = %s FOR UPDATE",
+                    (room_code,)
+                )
+                match = cursor.fetchone()
+
+                if not match:
+                    flash("The room code is invalid.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle"))
+                if match[2] != "1v1":
+                    flash("This is not a 1v1 battle room.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle"))
+                if match[4] == "Completed" or match[4] == "Cancelled":
+                    flash("This battle room is no longer available.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle"))
+
+                match_id = match[0]
+                cursor.execute(
+                    "SELECT mp.side, mp.user_id, u.username "
+                    "FROM match_players mp "
+                    "JOIN users u ON u.id = mp.user_id "
+                    "WHERE mp.match_id = %s "
+                    "ORDER BY mp.side ASC FOR UPDATE",
+                    (match_id,)
+                )
+                players = cursor.fetchall()
+
+                if len(players) != 2:
+                    flash("Two valid players are required to start.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle", room_code=room_code))
+                if players[0][0] != "A" or players[1][0] != "B":
+                    flash("Invalid battle room membership.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle", room_code=room_code))
+                if players[0][1] != current_user_id:
+                    flash("Only the room creator can start the battle.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle", room_code=room_code))
+
+                if match[4] == "Active":
+                    db.commit()
+                    session["solo_battle_match_id"] = match_id
+                    return redirect(url_for("solo_battle", room_code=room_code))
+
+                player_a_id = players[0][1]
+                player_b_id = players[1][1]
+                cursor.execute(
+                    "SELECT s.user_id, l.level_number "
+                    "FROM user_stats s "
+                    "JOIN levels l ON l.id = s.current_level "
+                    "WHERE s.user_id IN (%s, %s)",
+                    (player_a_id, player_b_id)
+                )
+                current_levels = cursor.fetchall()
+                if len(current_levels) != 2:
+                    flash("Both players must have initialized current-level statistics.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle", room_code=room_code))
+
+                cursor.execute(
+                    "SELECT DISTINCT p.id, p.level_id "
+                    "FROM problems p "
+                    "JOIN test_cases tc ON tc.problem_id = p.id "
+                    "JOIN user_progress a "
+                    "ON a.level_id = p.level_id "
+                    "AND a.user_id = %s "
+                    "AND a.status IN ('Unlocked', 'Completed') "
+                    "JOIN user_progress b "
+                    "ON b.level_id = p.level_id "
+                    "AND b.user_id = %s "
+                    "AND b.status IN ('Unlocked', 'Completed') "
+                    "WHERE EXISTS ("
+                    "SELECT 1 FROM test_cases visible "
+                    "WHERE visible.problem_id = p.id "
+                    "AND visible.is_hidden = FALSE"
+                    ") "
+                    "ORDER BY p.id",
+                    (player_a_id, player_b_id)
+                )
+                candidates = cursor.fetchall()
+
+                if not candidates:
+                    flash("No coding problem is accessible to both players.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle", room_code=room_code))
+
+                assigned_problem_id = random.choice(candidates)[0]
+                cursor.execute(
+                    "UPDATE matches "
+                    "SET problem_id = %s, status = 'Active', "
+                    "start_time = COALESCE(start_time, NOW()) "
+                    "WHERE id = %s AND status = 'Waiting'",
+                    (assigned_problem_id, match_id)
+                )
+                if cursor.rowcount != 1:
+                    cursor.execute(
+                        "SELECT problem_id, status "
+                        "FROM matches WHERE id = %s",
+                        (match_id,)
+                    )
+                    existing_match = cursor.fetchone()
+                    if not existing_match or existing_match[1] != "Active":
+                        db.rollback()
+                        flash("The battle could not be started.")
+                        return redirect(url_for("solo_battle", room_code=room_code))
+
+                db.commit()
+                session["solo_battle_match_id"] = match_id
+                return redirect(url_for("solo_battle", room_code=room_code))
+
+            if action == "join":
+                room_code = request.form.get("room_code", "").strip().upper()
+                if not room_code:
+                    flash("Enter a room code.")
+                    return redirect(url_for("solo_battle"))
+
+                cursor.execute(
+                    "SELECT id, status, match_type, problem_id "
+                    "FROM matches WHERE room_code = %s FOR UPDATE",
+                    (room_code,)
+                )
+                match = cursor.fetchone()
+
+                if not match:
+                    flash("The room code is invalid.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle"))
+                if match[2] != "1v1":
+                    flash("This is not a 1v1 battle room.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle"))
+                if match[1] != "Waiting":
+                    flash("This battle room is not available to join.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle"))
+
+                match_id = match[0]
+                cursor.execute(
+                    "SELECT user_id, side FROM match_players "
+                    "WHERE match_id = %s "
+                    "ORDER BY side ASC FOR UPDATE",
+                    (match_id,)
+                )
+                players = cursor.fetchall()
+
+                if any(user_id == current_user_id for user_id, _ in players):
+                    session["solo_battle_match_id"] = match_id
+                    db.commit()
+                    return redirect(url_for("solo_battle", room_code=room_code))
+
+                if len(players) >= 2:
+                    flash("This battle room is full.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle"))
+
+                if any(side == "B" for _, side in players):
+                    flash("This battle room is full.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle"))
+
+                if any(side == "A" and user_id == current_user_id
+                       for user_id, side in players):
+                    flash("You cannot join your own room as an opponent.")
+                    db.rollback()
+                    return redirect(url_for("solo_battle"))
+
+                cursor.execute(
+                    "INSERT INTO match_players "
+                    "(match_id, user_id, team_id, side, score, attempts, "
+                    "completion_time, bonus_seconds, result) "
+                    "VALUES (%s, %s, NULL, 'B', 0, 0, NULL, 0, 'Pending')",
+                    (match_id, current_user_id)
+                )
+                db.commit()
+                session["solo_battle_match_id"] = match_id
+                return redirect(url_for("solo_battle", room_code=room_code))
+
+            flash("Unknown battle room action.")
+            db.rollback()
+            return redirect(url_for("solo_battle"))
+
+        room_code = request.args.get("room_code", "").strip().upper()
+        match_id = session.get("solo_battle_match_id")
+
+        if room_code:
+            cursor.execute(
+                "SELECT id, room_code, status, match_type "
+                "FROM matches WHERE room_code = %s",
+                (room_code,)
+            )
+            match = cursor.fetchone()
+        elif match_id:
+            cursor.execute(
+                "SELECT id, room_code, status, match_type "
+                "FROM matches WHERE id = %s",
+                (match_id,)
+            )
+            match = cursor.fetchone()
+        else:
+            match = None
+
+        room = None
+        if match:
+            cursor.execute(
+                "SELECT mp.side, mp.user_id, u.username "
+                "FROM match_players mp "
+                "JOIN users u ON u.id = mp.user_id "
+                "WHERE mp.match_id = %s "
+                "ORDER BY mp.side ASC",
+                (match[0],)
+            )
+            players = cursor.fetchall()
+
+            if any(player[1] == current_user_id for player in players):
+                room = {
+                    "match_id": match[0],
+                    "room_code": match[1],
+                    "status": match[2],
+                    "match_type": match[3],
+                    "players": players,
+                    "availability": (
+                        "Ready" if len(players) == 2
+                        else "Waiting for opponent"
+                    )
+                }
+                session["solo_battle_match_id"] = match[0]
+
+                if match[2] == "Active":
+                    cursor.execute(
+                        "SELECT p.id, p.title, p.description, p.input_format, "
+                        "p.output_format, p.constraints_text, p.starter_code "
+                        "FROM matches m "
+                        "JOIN problems p ON p.id = m.problem_id "
+                        "WHERE m.id = %s",
+                        (match[0],)
+                    )
+                    problem = cursor.fetchone()
+                    if not problem:
+                        flash("The battle problem is unavailable.")
+                        return redirect(url_for("solo_battle"))
+
+                    cursor.execute(
+                        "SELECT input_data, expected_output "
+                        "FROM test_cases "
+                        "WHERE problem_id = %s AND is_hidden = FALSE "
+                        "ORDER BY id",
+                        (problem[0],)
+                    )
+                    visible_test_cases = cursor.fetchall()
+
+                    return render_template(
+                        "coding.html",
+                        battle_mode=True,
+                        battle_room={
+                            "room_code": match[1],
+                            "status": match[2],
+                            "players": players
+                        },
+                        battle_problem=problem,
+                        visible_test_cases=visible_test_cases,
+                        level=None,
+                        lessons=[],
+                        problems=[],
+                        test_cases=[],
+                        challenge_deadline=None,
+                        challenge_expired=False
+                    )
+
+        return render_template("solo_battle.html", room=room)
+
+    except IntegrityError:
+        if db:
+            db.rollback()
+        flash("The battle room could not be created or joined.")
+        return redirect(url_for("solo_battle"))
+    except Exception:
+        if db:
+            db.rollback()
+        flash("Unable to load or update the battle room.")
+        return redirect(url_for("solo_battle"))
+    finally:
+        if cursor:
+            cursor.close()
+        if db:
+            db.close()
 
 
 @app.route("/team_battle")
@@ -1262,12 +1622,317 @@ def team_battle():
 
 @app.route("/leaderboard")
 def leaderboard():
-    return render_template("leaderboard.html")
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    db = None
+    cursor = None
+
+    try:
+        db = get_db()
+        cursor = db.cursor()
+        cursor.execute(
+            "SELECT u.id, u.username, l.level_number, s.player_rank, s.total_xp "
+            "FROM user_stats s "
+            "JOIN users u ON u.id = s.user_id "
+            "JOIN levels l ON l.id = s.current_level "
+            "ORDER BY s.total_xp DESC, u.username ASC, u.id ASC"
+        )
+        rows = cursor.fetchall()
+
+        leaderboard_entries = []
+        previous_xp = None
+        dense_position = 0
+        logged_in_position = None
+
+        for user_id, username, current_level, player_rank, total_xp in rows:
+            if previous_xp is None or total_xp != previous_xp:
+                dense_position += 1
+                previous_xp = total_xp
+
+            if user_id == session["user_id"]:
+                logged_in_position = dense_position
+
+            leaderboard_entries.append({
+                "position": dense_position,
+                "username": username,
+                "current_level": current_level,
+                "player_rank": player_rank,
+                "total_xp": total_xp,
+                "is_current_user": user_id == session["user_id"]
+            })
+
+        return render_template(
+            "leaderboard.html",
+            leaderboard_entries=leaderboard_entries,
+            logged_in_username=session["username"],
+            logged_in_position=logged_in_position
+        )
+
+    except Exception:
+        flash("Unable to load the leaderboard.")
+        return render_template(
+            "leaderboard.html",
+            leaderboard_entries=[],
+            logged_in_username=session.get("username"),
+            logged_in_position=None
+        )
+
+    finally:
+        if cursor:
+            cursor.close()
+        if db:
+            db.close()
 
 
-@app.route("/friends")
+@app.route("/friends", methods=["GET", "POST"])
 def friends():
-    return render_template("friends.html")
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    db = None
+    cursor = None
+
+    try:
+        db = get_db()
+        cursor = db.cursor()
+        current_user_id = session["user_id"]
+
+        if request.method == "POST":
+            action = request.form.get("action", "")
+
+            if action == "send":
+                target_id = request.form.get("user_id", type=int)
+                if not target_id:
+                    flash("User not found.")
+                    return redirect(url_for("friends"))
+                if target_id == current_user_id:
+                    flash("You cannot send a friend request to yourself.")
+                    return redirect(url_for("friends"))
+
+                cursor.execute(
+                    "SELECT id FROM users "
+                    "WHERE id IN (%s, %s) "
+                    "ORDER BY id FOR UPDATE",
+                    (current_user_id, target_id)
+                )
+                locked_users = cursor.fetchall()
+                if len(locked_users) != 2:
+                    flash("User not found.")
+                    db.rollback()
+                    return redirect(url_for("friends"))
+
+                cursor.execute(
+                    "SELECT id, status, sender_id, receiver_id "
+                    "FROM friends "
+                    "WHERE (sender_id = %s AND receiver_id = %s) "
+                    "OR (sender_id = %s AND receiver_id = %s) "
+                    "LIMIT 1",
+                    (current_user_id, target_id, target_id, current_user_id)
+                )
+                existing = cursor.fetchone()
+
+                if existing:
+                    if existing[1] == "Accepted":
+                        flash("You are already friends.")
+                    elif existing[1] == "Pending":
+                        if existing[2] == current_user_id:
+                            flash("Friend request already sent.")
+                        else:
+                            flash("This user has already sent you a pending request.")
+                    else:
+                        flash("A previous request exists between these users.")
+                else:
+                    cursor.execute(
+                        "INSERT INTO friends (sender_id, receiver_id, status) "
+                        "VALUES (%s, %s, 'Pending')",
+                        (current_user_id, target_id)
+                    )
+                    flash("Friend request sent.")
+
+                db.commit()
+                return redirect(url_for("friends"))
+
+            if action in ("accept", "reject"):
+                request_id = request.form.get("request_id", type=int)
+                if not request_id:
+                    flash("Friend request not found.")
+                    return redirect(url_for("friends"))
+
+                cursor.execute(
+                    "SELECT id, sender_id, receiver_id, status "
+                    "FROM friends WHERE id = %s FOR UPDATE",
+                    (request_id,)
+                )
+                friendship = cursor.fetchone()
+
+                if not friendship or friendship[2] != current_user_id:
+                    flash("You can only manage requests sent to you.")
+                    db.rollback()
+                    return redirect(url_for("friends"))
+                if friendship[3] != "Pending":
+                    flash("This friend request is no longer pending.")
+                    db.rollback()
+                    return redirect(url_for("friends"))
+
+                new_status = "Accepted" if action == "accept" else "Rejected"
+                cursor.execute(
+                    "UPDATE friends SET status = %s "
+                    "WHERE id = %s AND receiver_id = %s AND status = 'Pending'",
+                    (new_status, request_id, current_user_id)
+                )
+                db.commit()
+                flash("Friend request accepted." if action == "accept"
+                      else "Friend request rejected.")
+                return redirect(url_for("friends"))
+
+            if action == "remove":
+                friendship_id = request.form.get("friendship_id", type=int)
+                if not friendship_id:
+                    flash("Friendship not found.")
+                    return redirect(url_for("friends"))
+
+                cursor.execute(
+                    "SELECT id, sender_id, receiver_id, status "
+                    "FROM friends WHERE id = %s FOR UPDATE",
+                    (friendship_id,)
+                )
+                friendship = cursor.fetchone()
+
+                if not friendship:
+                    flash("Friendship not found.")
+                    db.rollback()
+                    return redirect(url_for("friends"))
+
+                if current_user_id not in (friendship[1], friendship[2]):
+                    flash("You do not have permission to remove this friendship.")
+                    db.rollback()
+                    return redirect(url_for("friends"))
+                if friendship[3] != "Accepted":
+                    flash("Only accepted friendships can be removed.")
+                    db.rollback()
+                    return redirect(url_for("friends"))
+
+                cursor.execute(
+                    "DELETE FROM friends "
+                    "WHERE id = %s "
+                    "AND status = 'Accepted' "
+                    "AND (sender_id = %s OR receiver_id = %s)",
+                    (friendship_id, current_user_id, current_user_id)
+                )
+                db.commit()
+                flash("Friend removed.")
+                return redirect(url_for("friends"))
+
+            flash("Unknown friendship action.")
+            db.rollback()
+            return redirect(url_for("friends"))
+
+        search_query = request.args.get("username", "").strip()
+        search_results = []
+
+        if search_query:
+            cursor.execute(
+                "SELECT id, username "
+                "FROM users "
+                "WHERE id <> %s "
+                "AND LOWER(username) LIKE LOWER(%s) "
+                "ORDER BY username ASC, id ASC "
+                "LIMIT 50",
+                (current_user_id, "%" + search_query + "%")
+            )
+            candidates = cursor.fetchall()
+
+            for candidate_id, username in candidates:
+                cursor.execute(
+                    "SELECT id, sender_id, receiver_id, status "
+                    "FROM friends "
+                    "WHERE (sender_id = %s AND receiver_id = %s) "
+                    "OR (sender_id = %s AND receiver_id = %s) "
+                    "ORDER BY id DESC "
+                    "LIMIT 1",
+                    (current_user_id, candidate_id,
+                     candidate_id, current_user_id)
+                )
+                friendship = cursor.fetchone()
+                status = "None"
+                friendship_id = None
+                if friendship:
+                    friendship_id = friendship[0]
+                    if friendship[3] == "Accepted":
+                        status = "Friends"
+                    elif friendship[3] == "Pending":
+                        status = (
+                            "Request Sent"
+                            if friendship[1] == current_user_id
+                            else "Request Received"
+                        )
+                    else:
+                        status = "Rejected"
+
+                search_results.append({
+                    "id": candidate_id,
+                    "username": username,
+                    "status": status,
+                    "friendship_id": friendship_id
+                })
+
+        cursor.execute(
+            "SELECT f.id, u.id, u.username "
+            "FROM friends f "
+            "JOIN users u ON u.id = f.sender_id "
+            "WHERE f.receiver_id = %s AND f.status = 'Pending'",
+            (current_user_id,)
+        )
+        incoming_requests = cursor.fetchall()
+
+        cursor.execute(
+            "SELECT f.id, u.id, u.username "
+            "FROM friends f "
+            "JOIN users u ON u.id = f.receiver_id "
+            "WHERE f.sender_id = %s AND f.status = 'Pending'",
+            (current_user_id,)
+        )
+        outgoing_requests = cursor.fetchall()
+
+        cursor.execute(
+            "SELECT f.id, u.id, u.username "
+            "FROM friends f "
+            "JOIN users u "
+            "ON u.id = CASE "
+            "WHEN f.sender_id = %s THEN f.receiver_id "
+            "ELSE f.sender_id END "
+            "WHERE f.status = 'Accepted' "
+            "AND (f.sender_id = %s OR f.receiver_id = %s) "
+            "ORDER BY u.username ASC, u.id ASC",
+            (current_user_id, current_user_id, current_user_id)
+        )
+        friends_list = cursor.fetchall()
+
+        return render_template(
+            "friends.html",
+            search_query=search_query,
+            search_results=search_results,
+            incoming_requests=incoming_requests,
+            outgoing_requests=outgoing_requests,
+            friends_list=friends_list
+        )
+
+    except IntegrityError:
+        if db:
+            db.rollback()
+        flash("The friendship could not be updated.")
+        return redirect(url_for("friends"))
+    except Exception:
+        if db:
+            db.rollback()
+        flash("Unable to load or update friendships.")
+        return redirect(url_for("friends"))
+    finally:
+        if cursor:
+            cursor.close()
+        if db:
+            db.close()
 
 
 @app.route("/history")

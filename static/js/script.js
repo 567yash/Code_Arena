@@ -69,3 +69,22 @@ if (document.readyState === "loading") {
 } else {
     startChallengeTimer();
 }
+
+function pollWaitingBattleRoom() {
+    const battleRoom = document.querySelector(
+        '.battle-room[data-room-status="Waiting"]'
+    );
+    if (!battleRoom) {
+        return;
+    }
+
+    window.setInterval(function () {
+        window.location.reload();
+    }, 5000);
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", pollWaitingBattleRoom);
+} else {
+    pollWaitingBattleRoom();
+}

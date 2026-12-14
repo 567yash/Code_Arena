@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Friends - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <main class="friends-page">
+        <h1>Friends</h1>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <ul>
+                    {% for message in messages %}
+                        <li>{{ message }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+
+        <section>
+            <h2>Find Users</h2>
+            <form action="{{ url_for('friends') }}" method="get">
+                <label for="friend-search">Username</label>
+                <input id="friend-search" type="text" name="username"
+                       value="{{ search_query }}" maxlength="50">
+                <button type="submit">Search</button>
+            </form>
+
+            {% if search_query %}
+                {% if search_results %}
+                    <ul class="friends-list">
+                        {% for result in search_results %}
+                            <li>
+                                <span>{{ result.username }}</span>
+                                <span class="friend-status">{{ result.status }}</span>
+                                {% if result.status == "None" %}
+                                    <form action="{{ url_for('friends') }}" method="post">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <input type="hidden" name="action" value="send">
+                                        <input type="hidden" name="user_id" value="{{ result.id }}">
+                                        <button type="submit">Send Request</button>
+                                    </form>
+                                {% endif %}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p>No matching users found.</p>
+                {% endif %}
+            {% endif %}
+        </section>
+
+        <section>
+            <h2>Incoming Requests</h2>
+            {% if incoming_requests %}
+                <ul class="friends-list">
+                    {% for request in incoming_requests %}
+                        <li>
+                            <span>{{ request[2] }}</span>
+                            <form action="{{ url_for('friends') }}" method="post">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="action" value="accept">
+                                <input type="hidden" name="request_id" value="{{ request[0] }}">
+                                <button type="submit">Accept</button>
+                            </form>
+                            <form action="{{ url_for('friends') }}" method="post">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="action" value="reject">
+                                <input type="hidden" name="request_id" value="{{ request[0] }}">
+                                <button type="submit">Reject</button>
+                            </form>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p>No incoming pending requests.</p>
+            {% endif %}
+        </section>
+
+        <section>
+            <h2>Outgoing Requests</h2>
+            {% if outgoing_requests %}
+                <ul class="friends-list">
+                    {% for request in outgoing_requests %}
+                        <li>
+                            <span>{{ request[2] }}</span>
+                            <span class="friend-status">Pending</span>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p>No outgoing pending requests.</p>
+            {% endif %}
+        </section>
+
+        <section>
+            <h2>Friends</h2>
+            {% if friends_list %}
+                <ul class="friends-list">
+                    {% for friend in friends_list %}
+                        <li>
+                            <span>{{ friend[2] }}</span>
+                            <form action="{{ url_for('friends') }}" method="post">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="action" value="remove">
+                                <input type="hidden" name="friendship_id" value="{{ friend[0] }}">
+                                <button type="submit">Remove Friend</button>
+                            </form>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p>No accepted friends.</p>
+            {% endif %}
+        </section>
+
+        <p><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
+    </main>
+</body>
+</html>

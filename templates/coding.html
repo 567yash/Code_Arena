@@ -4,9 +4,43 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Coding - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
     <main>
+        {% if battle_mode %}
+            <h1>1v1 Coding Battle - Room {{ battle_room.room_code }}</h1>
+            <p><strong>Players:</strong>
+                {% for player in battle_room.players %}
+                    {{ player[2] }}{% if not loop.last %} vs {% endif %}
+                {% endfor %}
+            </p>
+            <p><strong>Status:</strong> {{ battle_room.status }}</p>
+
+            <h2>{{ battle_problem[1] }}</h2>
+            <p>{{ battle_problem[2] }}</p>
+            <p><strong>Input format:</strong> {{ battle_problem[3] }}</p>
+            <p><strong>Output format:</strong> {{ battle_problem[4] }}</p>
+            <p><strong>Constraints:</strong> {{ battle_problem[5] }}</p>
+
+            {% if visible_test_cases %}
+                <h3>Visible Sample Test Cases</h3>
+                {% for test_case in visible_test_cases %}
+                    <p>Sample input:</p>
+                    <pre><code>{{ test_case[0] }}</code></pre>
+                    <p>Expected output:</p>
+                    <pre><code>{{ test_case[1] }}</code></pre>
+                {% endfor %}
+            {% endif %}
+
+            <h3>Python Code</h3>
+            <label for="battle-code">Python code</label>
+            <textarea id="battle-code" name="code" rows="12" disabled>{{ battle_problem[6] or "" }}</textarea>
+            <div>
+                <button type="button" disabled>Run Code</button>
+                <button type="button" disabled>Submit Code</button>
+            </div>
+        {% else %}
         {% with messages = get_flashed_messages() %}
             {% if messages %}
                 <ul>
@@ -129,6 +163,7 @@
         {% endif %}
 
         <p><a href="{{ url_for('levels') }}">Back to Levels</a></p>
+        {% endif %}
     </main>
     <script src="{{ url_for('static', filename='js/script.js') }}"></script>
 </body>
