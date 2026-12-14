@@ -21,6 +21,18 @@
             <h1>Level {{ level[1] }} - {{ level[2] }}</h1>
             <p>Difficulty: {{ level[3] }}</p>
 
+            <div id="challenge-timer"
+                 data-deadline="{{ challenge_deadline or 0 }}"
+                 data-level-id="{{ level[0] }}"
+                 data-csrf="{{ csrf_token() }}">
+                <strong>Remaining Time:</strong>
+                <span id="timer-display">00:00</span>
+            </div>
+
+            {% if challenge_expired %}
+                <p><strong>Time completed. You can continue coding.</strong></p>
+            {% endif %}
+
             <h2>Lessons</h2>
             {% if lessons %}
                 {% for lesson in lessons %}
@@ -75,8 +87,8 @@
                                 <textarea id="custom_input_{{ problem[0] }}" name="custom_input" rows="4"></textarea>
 
                                 <div>
-                                    <button type="submit">Run Code</button>
-                                    <button type="submit" formaction="{{ url_for('submit_code') }}">Submit Code</button>
+                                    <button type="submit" class="challenge-action">Run Code</button>
+                                    <button type="submit" class="challenge-action" formaction="{{ url_for('submit_code') }}">Submit Code</button>
                                 </div>
                             </form>
                         </section>
@@ -110,9 +122,14 @@
             <p><strong>Status:</strong> {{ submission_result.status }}</p>
             <p><strong>Passed test cases:</strong> {{ submission_result.passed }} / {{ submission_result.total }}</p>
             <p><strong>Attempt:</strong> {{ submission_result.attempt }}</p>
+            <p><strong>Points awarded:</strong> {{ submission_result.points }}</p>
+            <p><strong>Base points:</strong> {{ submission_result.base_points }}</p>
+            <p><strong>Time bonus:</strong> {{ submission_result.time_bonus }}</p>
+            <p><strong>XP awarded:</strong> {{ submission_result.xp }}</p>
         {% endif %}
 
         <p><a href="{{ url_for('levels') }}">Back to Levels</a></p>
     </main>
+    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
 </body>
 </html>
