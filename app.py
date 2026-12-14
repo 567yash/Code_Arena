@@ -6,7 +6,7 @@ import secrets
 import string
 from pathlib import Path
 
-from flask import Flask, flash, redirect, render_template, request, session, url_for
+from flask import Flask, flash, jsonify, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFProtect
 from mysql.connector import IntegrityError
 from dotenv import load_dotenv
@@ -25,6 +25,40 @@ if not secret_key:
 
 app.config["SECRET_KEY"] = secret_key
 CSRFProtect(app)
+
+
+@app.before_request
+def sweep_expired_battles():
+    if "user_id" not in session:
+        return None
+    if request.endpoint in ("static",):
+        return None
+
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "SELECT m.id "
+            "FROM matches m "
+            "JOIN problems p ON p.id = m.problem_id "
+            "JOIN levels l ON l.id = p.level_id "
+            "JOIN match_players mp ON mp.match_id = m.id "
+            "WHERE m.status = 'Active' "
+            "AND m.start_time IS NOT NULL "
+            "AND UNIX_TIMESTAMP(NOW()) >= "
+            "UNIX_TIMESTAMP(m.start_time) + COALESCE(l.time_limit, 300) "
+            "GROUP BY m.id"
+        )
+        expired_match_ids = [row[0] for row in cursor.fetchall()]
+    except Exception:
+        expired_match_ids = []
+    finally:
+        cursor.close()
+        db.close()
+
+    for expired_match_id in expired_match_ids:
+        finalize_battle(expired_match_id)
+    return None
 
 
 def get_challenge_deadline(level_id, time_limit, create_if_missing=True):
@@ -1252,6 +1286,593 @@ def battle():
     return render_template("battle.html")
 
 
+def get_battle_timer(match_id, user_id):
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "SELECT m.id, m.status, m.start_time, "
+            "COALESCE(l.time_limit, 300) "
+            "FROM matches m "
+            "JOIN problems p ON p.id = m.problem_id "
+            "JOIN levels l ON l.id = p.level_id "
+            "JOIN match_players mp "
+            "ON mp.match_id = m.id AND mp.user_id = %s "
+            "WHERE m.id = %s",
+            (user_id, match_id)
+        )
+        match = cursor.fetchone()
+        if not match or match[1] != "Active" or not match[2]:
+            return None
+
+        cursor.execute(
+            "SELECT UNIX_TIMESTAMP(NOW()), "
+            "UNIX_TIMESTAMP(%s), COALESCE(%s, 300)",
+            (match[2], match[3])
+        )
+        server_epoch, start_epoch, time_limit = cursor.fetchone()
+        deadline_epoch = int(start_epoch) + int(time_limit)
+        remaining = max(0, deadline_epoch - int(server_epoch))
+        return {
+            "match_id": match[0],
+            "deadline_epoch": deadline_epoch,
+            "server_epoch": int(server_epoch),
+            "remaining_seconds": remaining,
+            "time_limit": int(time_limit),
+            "expired": remaining <= 0
+        }
+    finally:
+        cursor.close()
+        db.close()
+
+
+def get_battle_result(match_id):
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "SELECT m.winner_side, m.status, m.end_time, "
+            "mp.side, mp.user_id, u.username, mp.score, "
+            "mp.attempts, mp.completion_time, mp.result, "
+            "COALESCE(( "
+            "SELECT xt.xp_amount "
+            "FROM xp_transactions xt "
+            "WHERE xt.user_id = mp.user_id "
+            "AND xt.source = 'battle' "
+            "AND xt.source_reference = CONCAT('match_', m.id) "
+            "), 0), s.wins, s.losses, s.draws, s.player_rank "
+            "FROM matches m "
+            "JOIN match_players mp ON mp.match_id = m.id "
+            "JOIN users u ON u.id = mp.user_id "
+            "JOIN user_stats s ON s.user_id = mp.user_id "
+            "WHERE m.id = %s "
+            "ORDER BY mp.side ASC",
+            (match_id,)
+        )
+        return cursor.fetchall()
+    finally:
+        cursor.close()
+        db.close()
+
+
+def finalize_battle(match_id):
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "SELECT m.id, m.status, m.start_time, "
+            "COALESCE(l.time_limit, 300), p.id "
+            "FROM matches m "
+            "JOIN problems p ON p.id = m.problem_id "
+            "JOIN levels l ON l.id = p.level_id "
+            "WHERE m.id = %s "
+            "FOR UPDATE",
+            (match_id,)
+        )
+        match = cursor.fetchone()
+        if not match or match[1] != "Active":
+            db.rollback()
+            return False
+
+        cursor.execute(
+            "SELECT UNIX_TIMESTAMP(NOW()), "
+            "UNIX_TIMESTAMP(%s), COALESCE(%s, 300)",
+            (match[2], match[3])
+        )
+        server_epoch, start_epoch, time_limit = cursor.fetchone()
+        deadline_epoch = int(start_epoch) + int(time_limit)
+        expired = int(server_epoch) >= deadline_epoch
+
+        cursor.execute(
+            "SELECT COUNT(*) "
+            "FROM submissions "
+            "WHERE match_id = %s "
+            "AND status = 'Pending' "
+            "AND UNIX_TIMESTAMP(submitted_at) <= %s",
+            (match_id, deadline_epoch)
+        )
+        pending_count = cursor.fetchone()[0]
+        if expired and pending_count > 0:
+            db.rollback()
+            return False
+
+        cursor.execute(
+            "SELECT mp.side, mp.user_id, mp.score, mp.completion_time "
+            "FROM match_players mp "
+            "WHERE mp.match_id = %s "
+            "ORDER BY mp.side ASC "
+            "FOR UPDATE",
+            (match_id,)
+        )
+        players = cursor.fetchall()
+        if len(players) != 2:
+            db.rollback()
+            return False
+
+        solved = {}
+        for side, user_id, score, completion_time in players:
+            cursor.execute(
+                "SELECT COUNT(*) "
+                "FROM submissions "
+                "WHERE match_id = %s "
+                "AND user_id = %s "
+                "AND problem_id = %s "
+                "AND status = 'Accepted'",
+                (match_id, user_id, match[4])
+            )
+            solved[side] = cursor.fetchone()[0] > 0
+
+        both_solved = solved.get("A", False) and solved.get("B", False)
+        if not expired and not both_solved:
+            db.rollback()
+            return False
+
+        if solved.get("A") and not solved.get("B"):
+            winner_side = "A"
+        elif solved.get("B") and not solved.get("A"):
+            winner_side = "B"
+        elif solved.get("A") and solved.get("B"):
+            player_a = next(player for player in players if player[0] == "A")
+            player_b = next(player for player in players if player[0] == "B")
+            if player_a[2] > player_b[2]:
+                winner_side = "A"
+            elif player_b[2] > player_a[2]:
+                winner_side = "B"
+            else:
+                completion_a = player_a[3]
+                completion_b = player_b[3]
+                if completion_a is not None and completion_b is not None:
+                    if completion_a < completion_b:
+                        winner_side = "A"
+                    elif completion_b < completion_a:
+                        winner_side = "B"
+                    else:
+                        winner_side = "Draw"
+                elif completion_a is None and completion_b is None:
+                    winner_side = "Draw"
+                elif completion_a is None:
+                    winner_side = "B"
+                else:
+                    winner_side = "A"
+        else:
+            winner_side = "Draw"
+
+        cursor.execute(
+            "UPDATE matches "
+            "SET winner_side = %s, status = 'Completed', end_time = NOW() "
+            "WHERE id = %s AND status = 'Active'",
+            (winner_side, match_id)
+        )
+        if cursor.rowcount != 1:
+            db.rollback()
+            return False
+
+        for side, user_id, score, completion_time in players:
+            if winner_side == "Draw":
+                result = "Draw"
+            elif winner_side == side:
+                result = "Win"
+            else:
+                result = "Loss"
+            cursor.execute(
+                "UPDATE match_players "
+                "SET result = %s "
+                "WHERE match_id = %s AND user_id = %s",
+                (result, match_id, user_id)
+            )
+
+            if winner_side == "Cancelled":
+                earned_xp = 0
+            elif result == "Win":
+                earned_xp = 50
+            elif result == "Loss":
+                cursor.execute(
+                    "SELECT COUNT(*) "
+                    "FROM submissions "
+                    "WHERE match_id = %s "
+                    "AND user_id = %s "
+                    "AND status <> 'Pending'",
+                    (match_id, user_id)
+                )
+                evaluated_attempt_count = cursor.fetchone()[0]
+                earned_xp = 10 if evaluated_attempt_count > 0 else 0
+            else:
+                if solved.get("A", False) and solved.get("B", False):
+                    earned_xp = 20
+                else:
+                    earned_xp = 0
+
+            source_reference = "match_" + str(match_id)
+            cursor.execute(
+                "SELECT id FROM xp_transactions "
+                "WHERE user_id = %s "
+                "AND source = %s "
+                "AND source_reference = %s "
+                "FOR UPDATE",
+                (user_id, "battle", source_reference)
+            )
+            if not cursor.fetchone():
+                cursor.execute(
+                    "INSERT INTO xp_transactions "
+                    "(user_id, source, source_reference, xp_amount) "
+                    "VALUES (%s, %s, %s, %s)",
+                    (user_id, "battle", source_reference, earned_xp)
+                )
+
+                cursor.execute(
+                    "SELECT total_xp, wins, losses, draws "
+                    "FROM user_stats "
+                    "WHERE user_id = %s "
+                    "FOR UPDATE",
+                    (user_id,)
+                )
+                stats = cursor.fetchone()
+                if not stats:
+                    raise RuntimeError("User statistics record was not found")
+
+                wins = int(stats[1] or 0)
+                losses = int(stats[2] or 0)
+                draws = int(stats[3] or 0)
+                if result == "Win":
+                    wins += 1
+                elif result == "Loss":
+                    losses += 1
+                elif result == "Draw":
+                    draws += 1
+
+                new_total_xp = int(stats[0] or 0) + earned_xp
+                cursor.execute(
+                    "UPDATE user_stats "
+                    "SET total_xp = %s, player_rank = %s, "
+                    "wins = %s, losses = %s, draws = %s "
+                    "WHERE user_id = %s",
+                    (
+                        new_total_xp,
+                        calculate_rank(new_total_xp),
+                        wins,
+                        losses,
+                        draws,
+                        user_id
+                    )
+                )
+
+        db.commit()
+        return True
+    except Exception:
+        db.rollback()
+        return False
+    finally:
+        cursor.close()
+        db.close()
+
+
+@app.route("/battle-status")
+def battle_status():
+    if "user_id" not in session:
+        return jsonify({"error": "Authentication required"}), 401
+
+    match_id = request.args.get("match_id", type=int)
+    if not match_id:
+        return jsonify({"error": "Match not found"}), 400
+
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "SELECT m.status "
+            "FROM matches m "
+            "JOIN match_players mp "
+            "ON mp.match_id = m.id AND mp.user_id = %s "
+            "WHERE m.id = %s",
+            (session["user_id"], match_id)
+        )
+        membership = cursor.fetchone()
+        if not membership:
+            return jsonify({"error": "Unauthorized or inactive match"}), 403
+    finally:
+        cursor.close()
+        db.close()
+
+    finalize_battle(match_id)
+    timer = get_battle_timer(match_id, session["user_id"])
+    if timer:
+        timer["status"] = "Active"
+        return jsonify(timer)
+
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "SELECT status, winner_side "
+            "FROM matches WHERE id = %s",
+            (match_id,)
+        )
+        completed = cursor.fetchone()
+        if completed and completed[0] == "Completed":
+            return jsonify({
+                "status": "Completed",
+                "winner_side": completed[1],
+                "remaining_seconds": 0,
+                "expired": True
+            })
+    finally:
+        cursor.close()
+        db.close()
+
+    return jsonify({"error": "Inactive match"}), 403
+
+
+@app.route("/battle-submit", methods=["POST"])
+def battle_submit():
+    if "user_id" not in session:
+        return jsonify({"error": "Authentication required"}), 401
+
+    match_id = request.form.get("match_id", type=int)
+    code = request.form.get("code", "")
+    if not match_id:
+        return jsonify({"error": "Match not found"}), 400
+    if not code:
+        return jsonify({"error": "Please enter Python code."}), 400
+
+    db = None
+    cursor = None
+    try:
+        db = get_db()
+        cursor = db.cursor()
+        current_user_id = session["user_id"]
+        cursor.execute("SELECT UNIX_TIMESTAMP(NOW())")
+        receipt_epoch = int(cursor.fetchone()[0])
+
+        cursor.execute(
+            "SELECT m.id, m.status, m.problem_id, m.start_time, "
+            "COALESCE(l.time_limit, 300), "
+            "UNIX_TIMESTAMP(m.start_time), "
+            "mp.user_id, mp.attempts, mp.completion_time "
+            "FROM matches m "
+            "JOIN problems p ON p.id = m.problem_id "
+            "JOIN levels l ON l.id = p.level_id "
+            "JOIN match_players mp "
+            "ON mp.match_id = m.id AND mp.user_id = %s "
+            "WHERE m.id = %s "
+            "FOR UPDATE",
+            (current_user_id, match_id)
+        )
+        battle = cursor.fetchone()
+        if not battle:
+            return jsonify({"error": "Unauthorized or inactive match"}), 403
+        if battle[1] != "Active":
+            return jsonify({"error": "Battle is not active"}), 409
+
+        deadline_epoch = int(battle[5]) + int(battle[4])
+        if receipt_epoch >= deadline_epoch:
+            return jsonify({"error": "Time up"}), 410
+
+        if battle[8] is not None:
+            return jsonify({"error": "This player already accepted the solution"}), 409
+
+        problem_id = battle[2]
+        cursor.execute(
+            "SELECT max_points, free_attempts, penalty_points "
+            "FROM problems WHERE id = %s",
+            (problem_id,)
+        )
+        scoring = cursor.fetchone()
+        if not scoring:
+            return jsonify({"error": "Battle problem not found"}), 404
+
+        cursor.execute(
+            "SELECT id, input_data, expected_output "
+            "FROM test_cases WHERE problem_id = %s "
+            "ORDER BY id",
+            (problem_id,)
+        )
+        test_cases = cursor.fetchall()
+        if not test_cases:
+            return jsonify({"error": "No test cases are available"}), 409
+
+        attempt_number = int(battle[7] or 0) + 1
+        cursor.execute(
+            "INSERT INTO submissions "
+            "(user_id, problem_id, match_id, code, language, attempt_number, "
+            "status, passed_test_cases, total_test_cases, points, submitted_at) "
+            "VALUES (%s, %s, %s, %s, 'Python', %s, 'Pending', 0, %s, 0, "
+            "FROM_UNIXTIME(%s))",
+            (
+                current_user_id,
+                problem_id,
+                match_id,
+                code,
+                attempt_number,
+                len(test_cases),
+                receipt_epoch
+            )
+        )
+        pending_submission_id = cursor.lastrowid
+        passed = 0
+        submission_status = "Accepted"
+        api_error = None
+
+        for test_case_id, input_data, expected_output in test_cases:
+            result, error = execute_judge0(code, input_data)
+            if error:
+                api_error = error
+                break
+
+            status = result.get("status") or {}
+            status_id = status.get("id")
+            status_description = status.get("description", "")
+
+            if status_id == 6 or result.get("compile_output"):
+                submission_status = "Syntax Error"
+                break
+            if status_id == 5 or "Time Limit" in status_description:
+                submission_status = "Time Limit Exceeded"
+                break
+            if status_id in (7, 8, 9, 10, 11, 12) or result.get("stderr"):
+                submission_status = "Runtime Error"
+                break
+
+            actual_output = normalize_output(result.get("stdout") or "")
+            expected_output = normalize_output(expected_output)
+            if actual_output == expected_output:
+                passed += 1
+            else:
+                submission_status = "Wrong Answer"
+
+        if api_error:
+            cursor.execute(
+                "DELETE FROM submissions "
+                "WHERE id = %s AND status = 'Pending'",
+                (pending_submission_id,)
+            )
+            db.commit()
+            return jsonify({"error": api_error}), 502
+
+        if passed == len(test_cases):
+            submission_status = "Accepted"
+        elif submission_status == "Accepted":
+            submission_status = "Wrong Answer"
+
+        max_points = int(scoring[0] or 0)
+        free_attempts = int(scoring[1] or 0)
+        penalty_points = int(scoring[2] or 0)
+        earned_points = 0
+        if submission_status == "Accepted":
+            if attempt_number <= free_attempts:
+                earned_points = max_points
+            else:
+                earned_points = max(
+                    0,
+                    max_points - penalty_points * (attempt_number - free_attempts)
+                )
+
+        cursor.execute(
+            "UPDATE submissions "
+            "SET status = %s, passed_test_cases = %s, "
+            "total_test_cases = %s, points = %s "
+            "WHERE id = %s AND status = 'Pending'",
+            (
+                submission_status,
+                passed,
+                len(test_cases),
+                earned_points,
+                pending_submission_id
+            )
+        )
+
+        cursor.execute(
+            "UPDATE match_players "
+            "SET attempts = attempts + 1 "
+            "WHERE match_id = %s AND user_id = %s "
+            "AND completion_time IS NULL",
+            (match_id, current_user_id)
+        )
+
+        if submission_status == "Accepted":
+            completion_time = max(0, receipt_epoch - int(battle[5]))
+            cursor.execute(
+                "UPDATE match_players "
+                "SET score = %s, completion_time = %s "
+                "WHERE match_id = %s AND user_id = %s "
+                "AND completion_time IS NULL",
+                (earned_points, completion_time, match_id, current_user_id)
+            )
+            cursor.execute(
+                "SELECT score, attempts, completion_time "
+                "FROM match_players "
+                "WHERE match_id = %s AND user_id = %s",
+                (match_id, current_user_id)
+            )
+            player_state = cursor.fetchone()
+        else:
+            cursor.execute(
+                "SELECT score, attempts, completion_time "
+                "FROM match_players "
+                "WHERE match_id = %s AND user_id = %s",
+                (match_id, current_user_id)
+            )
+            player_state = cursor.fetchone()
+
+        db.commit()
+        finalize_battle(match_id)
+        return jsonify({
+            "status": submission_status,
+            "passed": passed,
+            "total": len(test_cases),
+            "attempt": attempt_number,
+            "points": earned_points,
+            "score": player_state[0],
+            "completion_time": player_state[2],
+            "remaining_seconds": max(0, deadline_epoch - receipt_epoch)
+        })
+
+    except IntegrityError:
+        if db:
+            db.rollback()
+        return jsonify({"error": "Unable to save battle submission"}), 409
+    except Exception:
+        if db:
+            db.rollback()
+        return jsonify({"error": "Unable to submit battle code"}), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if db:
+            db.close()
+
+
+@app.route("/battle-run-code", methods=["POST"])
+def battle_run_code():
+    if "user_id" not in session:
+        return jsonify({"error": "Authentication required"}), 401
+
+    match_id = request.form.get("match_id", type=int)
+    code = request.form.get("code", "")
+    custom_input = request.form.get("custom_input", "")
+    if not match_id:
+        return jsonify({"error": "Match not found"}), 400
+    if not code:
+        return jsonify({"error": "Please enter Python code."}), 400
+
+    timer = get_battle_timer(match_id, session["user_id"])
+    if not timer:
+        return jsonify({"error": "Unauthorized or inactive match"}), 403
+    if timer["expired"]:
+        return jsonify({"error": "Time up"}), 410
+
+    result, api_error = execute_judge0(code, custom_input)
+    if api_error:
+        return jsonify({"error": api_error}), 502
+
+    status = result.get("status") or {}
+    return jsonify({
+        "output": result.get("stdout") or "",
+        "compile_output": result.get("compile_output") or "",
+        "stderr": result.get("stderr") or "",
+        "status": status.get("description", "Unknown")
+    })
+
+
 @app.route("/solo_battle")
 @app.route("/solo_battle", methods=["GET", "POST"])
 def solo_battle():
@@ -1531,6 +2152,14 @@ def solo_battle():
 
         room = None
         if match:
+            finalize_battle(match[0])
+            cursor.execute(
+                "SELECT id, room_code, status, match_type "
+                "FROM matches WHERE id = %s",
+                (match[0],)
+            )
+            match = cursor.fetchone()
+
             cursor.execute(
                 "SELECT mp.side, mp.user_id, u.username "
                 "FROM match_players mp "
@@ -1555,6 +2184,12 @@ def solo_battle():
                 }
                 session["solo_battle_match_id"] = match[0]
 
+                if match[2] == "Completed":
+                    result_rows = get_battle_result(match[0])
+                    room["winner_side"] = result_rows[0][0] if result_rows else None
+                    room["result_players"] = result_rows
+                    return render_template("solo_battle.html", room=room)
+
                 if match[2] == "Active":
                     cursor.execute(
                         "SELECT p.id, p.title, p.description, p.input_format, "
@@ -1577,6 +2212,10 @@ def solo_battle():
                         (problem[0],)
                     )
                     visible_test_cases = cursor.fetchall()
+                    battle_timer = get_battle_timer(match[0], current_user_id)
+                    if not battle_timer:
+                        flash("The battle timer is unavailable.")
+                        return redirect(url_for("solo_battle"))
 
                     return render_template(
                         "coding.html",
@@ -1588,6 +2227,7 @@ def solo_battle():
                         },
                         battle_problem=problem,
                         visible_test_cases=visible_test_cases,
+                        battle_timer=battle_timer,
                         level=None,
                         lessons=[],
                         problems=[],

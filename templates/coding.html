@@ -16,6 +16,13 @@
                 {% endfor %}
             </p>
             <p><strong>Status:</strong> {{ battle_room.status }}</p>
+            <p>
+                <strong>Battle Time:</strong>
+                <span id="battle-timer"
+                      data-match-id="{{ battle_timer.match_id }}"
+                      data-remaining="{{ battle_timer.remaining_seconds }}">00:00</span>
+            </p>
+            <p id="battle-time-up" hidden><strong>Time Up</strong></p>
 
             <h2>{{ battle_problem[1] }}</h2>
             <p>{{ battle_problem[2] }}</p>
@@ -35,11 +42,23 @@
 
             <h3>Python Code</h3>
             <label for="battle-code">Python code</label>
-            <textarea id="battle-code" name="code" rows="12" disabled>{{ battle_problem[6] or "" }}</textarea>
-            <div>
-                <button type="button" disabled>Run Code</button>
-                <button type="button" disabled>Submit Code</button>
-            </div>
+            <form id="battle-code-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="match_id" value="{{ battle_timer.match_id }}">
+                <textarea id="battle-code" name="code" rows="12">{{ battle_problem[6] or "" }}</textarea>
+                <label for="battle-custom-input">Custom input</label>
+                <textarea id="battle-custom-input" name="custom_input" rows="4"></textarea>
+                <div>
+                    <button id="battle-run-button" type="button">Run Code</button>
+                    <button id="battle-submit-button" type="submit">Submit Code</button>
+                </div>
+            </form>
+            <h3>Execution Result</h3>
+            <p id="battle-run-status"></p>
+            <pre id="battle-run-output"></pre>
+            <pre id="battle-run-error"></pre>
+            <h3>Submission Result</h3>
+            <p id="battle-submission-status"></p>
         {% else %}
         {% with messages = get_flashed_messages() %}
             {% if messages %}

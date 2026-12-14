@@ -59,6 +59,59 @@
                     <p><strong>Room ready. Both players have joined.</strong></p>
                 {% endif %}
 
+                {% if room.status == "Completed" %}
+                    {% set current_result = none %}
+                    {% for result in room.result_players %}
+                        {% if result[4] == session['user_id'] %}
+                            {% set current_result = result[9] %}
+                        {% endif %}
+                    {% endfor %}
+
+                    {% if room.winner_side == "Draw" %}
+                        <h3>Draw</h3>
+                    {% elif current_result == "Win" %}
+                        <h3>Winner</h3>
+                    {% elif current_result == "Loss" %}
+                        <h3>Defeated</h3>
+                    {% endif %}
+
+                    <h3>Battle Results</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Side</th>
+                                <th>Username</th>
+                                <th>Score</th>
+                                <th>Attempts</th>
+                                <th>Completion Time (seconds)</th>
+                                <th>Result</th>
+                                <th>Earned XP</th>
+                                <th>Updated Stats</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for result in room.result_players %}
+                                <tr>
+                                    <td>{{ result[3] }}</td>
+                                    <td>{{ result[5] }}</td>
+                                    <td>{{ result[6] }}</td>
+                                    <td>{{ result[7] }}</td>
+                                    <td>{{ result[8] if result[8] is not none else "-" }}</td>
+                                    <td>{{ result[9] }}</td>
+                                    <td>{{ result[10] }}</td>
+                                    <td>
+                                        Wins {{ result[11] }},
+                                        Losses {{ result[12] }},
+                                        Draws {{ result[13] }},
+                                        Rank {{ result[14] }}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    <p><a href="{{ url_for('battle') }}"><button type="button">Return to Battle Page</button></a></p>
+                {% endif %}
+
                 {% if room.status == "Waiting" %}
                     {% set current_is_creator = room.players[0][1] == session['user_id'] %}
                     <form action="{{ url_for('solo_battle') }}" method="post">

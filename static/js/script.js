@@ -88,3 +88,176 @@ if (document.readyState === "loading") {
 } else {
     pollWaitingBattleRoom();
 }
+
+function startBattleTimer() {
+    const timerElement = document.getElementById("battle-timer");
+    if (!timerElement) {
+        return;
+    }
+
+    const matchId = timerElement.dataset.matchId;
+    let remaining = Number(timerElement.dataset.remaining || 0);
+
+    function renderRemaining() {
+        const safeRemaining = Math.max(0, remaining);
+        const minutes = Math.floor(safeRemaining / 60);
+        const seconds = safeRemaining % 60;
+        timerElement.textContent =
+            String(minutes).padStart(2, "0") + ":" +
+            String(seconds).padStart(2, "0");
+
+        if (safeRemaining <= 0) {
+            document.getElementById("battle-time-up").hidden = false;
+        }
+    }
+
+    function syncRemaining() {
+        fetch("/battle-status?match_id=" + encodeURIComponent(matchId), {
+            credentials: "same-origin"
+        })
+            .then(function (response) {
+                if (!response.ok) {
+                    throw new Error("Timer unavailable");
+                }
+                return response.json();
+            })
+            .then(function (timer) {
+                remaining = Number(timer.remaining_seconds || 0);
+                renderRemaining();
+                if (timer.status === "Completed") {
+                    window.location.reload();
+                }
+            })
+            .catch(function () {
+                renderRemaining();
+            });
+    }
+
+    renderRemaining();
+    window.setInterval(function () {
+        if (remaining > 0) {
+            remaining -= 1;
+        }
+        renderRemaining();
+    }, 1000);
+    window.setInterval(syncRemaining, 5000);
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", startBattleTimer);
+} else {
+    startBattleTimer();
+}
+
+function setupBattleActions() {
+    const form = document.getElementById("battle-code-form");
+    if (!form) {
+        return;
+    }
+
+    const matchId = form.querySelector('[name="match_id"]').value;
+    const csrfToken = form.querySelector('[name="csrf_token"]').value;
+    const codeInput = document.getElementById("battle-code");
+    const customInput = document.getElementById("battle-custom-input");
+    const runButton = document.getElementById("battle-run-button");
+    const submitButton = document.getElementById("battle-submit-button");
+    const runStatus = document.getElementById("battle-run-status");
+    const runOutput = document.getElementById("battle-run-output");
+    const runError = document.getElementById("battle-run-error");
+    const submissionStatus = document.getElementById("battle-submission-status");
+
+    function disableAtTimeUp() {
+        const timeUp = document.getElementById("battle-time-up");
+        if (timeUp && !timeUp.hidden) {
+            runButton.disabled = true;
+            submitButton.disabled = true;
+        }
+    }
+
+    runButton.addEventListener("click", function () {
+        const body = new URLSearchParams();
+        body.append("csrf_token", csrfToken);
+        body.append("match_id", matchId);
+        body.append("code", codeInput.value);
+        body.append("custom_input", customInput.value);
+
+        fetch("/battle-run-code", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {"Content-Type": "application/x-www-form-urlencoded"},
+            body: body.toString()
+        })
+            .then(function (response) {
+                return response.json().then(function (data) {
+                    return {ok: response.ok, data: data};
+                });
+            })
+            .then(function (result) {
+                runStatus.textContent = result.data.status || result.data.error || "";
+                runOutput.textContent = result.data.output || "";
+                runError.textContent =
+                    result.data.compile_output ||
+                    result.data.stderr ||
+                    "";
+                if (!result.ok && result.data.error === "Time up") {
+                    document.getElementById("battle-time-up").hidden = false;
+                }
+                disableAtTimeUp();
+            })
+            .catch(function () {
+                runStatus.textContent = "Unable to run battle code.";
+            });
+    });
+
+    form.addEventListener("submit", function (event) {
+        event.preventDefault();
+
+        const body = new URLSearchParams();
+        body.append("csrf_token", csrfToken);
+        body.append("match_id", matchId);
+        body.append("code", codeInput.value);
+
+        fetch("/battle-submit", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {"Content-Type": "application/x-www-form-urlencoded"},
+            body: body.toString()
+        })
+            .then(function (response) {
+                return response.json().then(function (data) {
+                    return {ok: response.ok, data: data};
+                });
+            })
+            .then(function (result) {
+                if (!result.ok) {
+                    submissionStatus.textContent = result.data.error || "Submission failed.";
+                    if (result.data.error === "Time up") {
+                        document.getElementById("battle-time-up").hidden = false;
+                    }
+                    disableAtTimeUp();
+                    return;
+                }
+
+                submissionStatus.textContent =
+                    "Status: " + result.data.status +
+                    "; Passed: " + result.data.passed + "/" + result.data.total +
+                    "; Attempt: " + result.data.attempt +
+                    "; Earned points: " + result.data.points +
+                    "; Battle score: " + result.data.score;
+                if (result.data.status === "Accepted") {
+                    submitButton.disabled = true;
+                }
+            })
+            .catch(function () {
+                submissionStatus.textContent = "Unable to submit battle code.";
+            });
+    });
+
+    window.setInterval(disableAtTimeUp, 1000);
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", setupBattleActions);
+} else {
+    setupBattleActions();
+}
