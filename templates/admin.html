@@ -282,6 +282,193 @@
             {% endif %}
         </section>
 
+        <section class="admin-battle-monitoring" aria-label="Battle monitoring">
+            <h2>Battle Monitoring</h2>
+
+            <form class="admin-monitoring-filters" method="get" action="{{ url_for('admin') }}">
+                <label for="admin-battle-type">Battle type</label>
+                <select id="admin-battle-type" name="battle_type">
+                    <option value="all" {% if battle_type == "all" %}selected{% endif %}>All battle types</option>
+                    <option value="1v1" {% if battle_type == "1v1" %}selected{% endif %}>1v1</option>
+                    <option value="2v2" {% if battle_type == "2v2" %}selected{% endif %}>2v2</option>
+                </select>
+
+                <label for="admin-battle-status">Status</label>
+                <select id="admin-battle-status" name="battle_status">
+                    <option value="all" {% if battle_status == "all" %}selected{% endif %}>All statuses</option>
+                    {% for status in ["Waiting", "Active", "Completed", "Cancelled"] %}
+                        <option value="{{ status }}" {% if battle_status == status %}selected{% endif %}>{{ status }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit">Apply battle filters</button>
+            </form>
+
+            {% if battles %}
+                <div class="admin-monitoring-table-wrap">
+                    <table class="admin-monitoring-table">
+                        <thead>
+                            <tr>
+                                <th>Match ID</th>
+                                <th>Room code</th>
+                                <th>Type</th>
+                                <th>Coding problem</th>
+                                <th>Status</th>
+                                <th>Participants / team names</th>
+                                <th>Scores</th>
+                                <th>Attempts / completion</th>
+                                <th>Start time</th>
+                                <th>End time</th>
+                                <th>Winner</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for battle in battles %}
+                                <tr>
+                                    <td>{{ battle.match_id }}</td>
+                                    <td>{{ battle.room_code }}</td>
+                                    <td>{{ battle.match_type }}</td>
+                                    <td>{{ battle.problem_title }}</td>
+                                    <td>{{ battle.status }}</td>
+                                    <td>
+                                        {% for participant in battle.participants %}
+                                            <div>
+                                                <strong>{{ participant.username }}</strong>
+                                                {% if participant.team_name %}
+                                                    ({{ participant.team_name }})
+                                                {% endif %}
+                                                {% if battle.match_type == "2v2" %}
+                                                    - Side {{ participant.side }}
+                                                {% endif %}
+                                            </div>
+                                        {% else %}
+                                            -
+                                        {% endfor %}
+                                    </td>
+                                    <td>
+                                        {% for participant in battle.participants %}
+                                            <div>{{ participant.username }}: {{ participant.score }}</div>
+                                        {% endfor %}
+                                        {% if battle.match_type == "2v2" %}
+                                            <div><strong>Team A combined:</strong> {{ battle.team_a_score }}</div>
+                                            <div><strong>Team B combined:</strong> {{ battle.team_b_score }}</div>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% for participant in battle.participants %}
+                                            <div>
+                                                {{ participant.username }}:
+                                                {{ participant.attempts }} attempt(s)
+                                                {% if participant.completion_time is not none %}
+                                                    / {{ participant.completion_time }} seconds
+                                                {% else %}
+                                                    / not completed
+                                                {% endif %}
+                                            </div>
+                                        {% else %}
+                                            -
+                                        {% endfor %}
+                                    </td>
+                                    <td>{{ battle.start_time or "-" }}</td>
+                                    <td>{{ battle.end_time or "-" }}</td>
+                                    <td>
+                                        {{ battle.winner }}
+                                        {% if battle.winner_side and battle.winner_side != "Draw" %}
+                                            (Side {{ battle.winner_side }})
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="admin-monitoring-empty">No battles match the selected filters.</p>
+            {% endif %}
+        </section>
+
+        <section class="admin-submission-monitoring" aria-label="Submission monitoring">
+            <h2>Submission Monitoring</h2>
+
+            <div class="admin-submission-summary" aria-label="Submission summary">
+                <article class="admin-stat-card">
+                    <span>Total submissions</span>
+                    <strong>{{ submission_total if submission_total is defined else 0 }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Accepted submissions</span>
+                    <strong>{{ submission_accepted if submission_accepted is defined else 0 }}</strong>
+                </article>
+                <article class="admin-stat-card">
+                    <span>Submission success rate</span>
+                    <strong>{{ submission_success_rate|round(1) if submission_success_rate is defined else "0.0" }}%</strong>
+                </article>
+            </div>
+
+            <form class="admin-monitoring-filters" method="get" action="{{ url_for('admin') }}">
+                <label for="admin-submission-username">Username</label>
+                <input id="admin-submission-username" type="search" name="submission_username"
+                       value="{{ submission_username or '' }}" placeholder="Username">
+
+                <label for="admin-submission-type">Submission type</label>
+                <select id="admin-submission-type" name="submission_type">
+                    <option value="all" {% if submission_type == "all" %}selected{% endif %}>All submission types</option>
+                    <option value="self" {% if submission_type == "self" %}selected{% endif %}>Self-learning</option>
+                    <option value="multiplayer" {% if submission_type == "multiplayer" %}selected{% endif %}>Multiplayer</option>
+                </select>
+
+                <label for="admin-submission-status">Evaluation status</label>
+                <select id="admin-submission-status" name="submission_status">
+                    <option value="all" {% if submission_status == "all" %}selected{% endif %}>All statuses</option>
+                    {% for status in submission_statuses or [] %}
+                        <option value="{{ status }}" {% if submission_status == status %}selected{% endif %}>{{ status }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit">Apply submission filters</button>
+            </form>
+
+            {% if submissions %}
+                <div class="admin-monitoring-table-wrap">
+                    <table class="admin-monitoring-table admin-submission-table">
+                        <thead>
+                            <tr>
+                                <th>Username</th>
+                                <th>Problem title</th>
+                                <th>Submission type</th>
+                                <th>Attempt</th>
+                                <th>Status</th>
+                                <th>Passed / total</th>
+                                <th>Points</th>
+                                <th>Submission date</th>
+                                <th>Code</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for submission in submissions %}
+                                <tr>
+                                    <td>{{ submission.username }}</td>
+                                    <td>{{ submission.problem_title }}</td>
+                                    <td>{{ submission.submission_type }}</td>
+                                    <td>{{ submission.attempt_number }}</td>
+                                    <td>{{ submission.status }}</td>
+                                    <td>{{ submission.passed_test_cases }} / {{ submission.total_test_cases }}</td>
+                                    <td>{{ submission.points }}</td>
+                                    <td>{{ submission.submitted_at or "-" }}</td>
+                                    <td>
+                                        <details class="admin-submission-code">
+                                            <summary>View submitted code</summary>
+                                            <pre><code>{{ submission.code }}</code></pre>
+                                        </details>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="admin-monitoring-empty">No submissions match the selected filters.</p>
+            {% endif %}
+        </section>
+
         <nav class="admin-navigation">
             <a href="{{ url_for('dashboard') }}">Dashboard</a>
         </nav>

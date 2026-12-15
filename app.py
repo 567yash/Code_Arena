@@ -4880,6 +4880,160 @@ def admin():
         content_levels = list(content_by_level.values())
         content_levels.sort(key=lambda level: level["level_number"])
 
+        battle_type = request.args.get("battle_type", "all").strip()
+        battle_status = request.args.get("battle_status", "all").strip()
+        if battle_type not in ("all", "1v1", "2v2"):
+            battle_type = "all"
+        if battle_status not in ("all", "Waiting", "Active", "Completed", "Cancelled"):
+            battle_status = "all"
+
+        battle_query = (
+            "SELECT m.id, m.room_code, m.match_type, "
+            "COALESCE(p.title, 'Unknown Problem'), m.status, "
+            "m.start_time, m.end_time, m.winner_side, m.created_at "
+            "FROM matches m "
+            "LEFT JOIN problems p ON p.id = m.problem_id "
+            "WHERE 1 = 1"
+        )
+        battle_parameters = []
+        if battle_type != "all":
+            battle_query += " AND m.match_type = %s"
+            battle_parameters.append(battle_type)
+        if battle_status != "all":
+            battle_query += " AND m.status = %s"
+            battle_parameters.append(battle_status)
+        battle_query += (
+            " ORDER BY COALESCE(m.end_time, m.start_time, m.created_at) DESC, "
+            "m.id DESC"
+        )
+        cursor.execute(battle_query, tuple(battle_parameters))
+        battle_rows = cursor.fetchall()
+
+        battles = []
+        for match_row in battle_rows:
+            cursor.execute(
+                "SELECT mp.side, u.username, tm.team_name, mp.score, mp.attempts, "
+                "mp.completion_time, mp.result "
+                "FROM match_players mp "
+                "JOIN users u ON u.id = mp.user_id "
+                "LEFT JOIN teams tm ON tm.id = mp.team_id "
+                "WHERE mp.match_id = %s "
+                "ORDER BY mp.side ASC, u.username ASC",
+                (match_row[0],)
+            )
+            participant_rows = cursor.fetchall()
+            participants = [
+                {
+                    "side": participant_row[0],
+                    "username": participant_row[1],
+                    "team_name": participant_row[2],
+                    "score": int(participant_row[3] or 0),
+                    "attempts": int(participant_row[4] or 0),
+                    "completion_time": participant_row[5],
+                    "result": participant_row[6]
+                }
+                for participant_row in participant_rows
+            ]
+            team_a_score = sum(
+                participant["score"] for participant in participants
+                if participant["side"] == "A"
+            )
+            team_b_score = sum(
+                participant["score"] for participant in participants
+                if participant["side"] == "B"
+            )
+            winner_side = match_row[7]
+            winner = "-"
+            if winner_side == "Draw":
+                winner = "Draw"
+            elif winner_side in ("A", "B"):
+                winner_participants = [
+                    participant for participant in participants
+                    if participant["side"] == winner_side
+                ]
+                if match_row[2] == "2v2" and winner_participants:
+                    winner = winner_participants[0]["team_name"] or "Team " + winner_side
+                elif winner_participants:
+                    winner = winner_participants[0]["username"]
+
+            battles.append({
+                "match_id": match_row[0],
+                "room_code": match_row[1],
+                "match_type": match_row[2],
+                "problem_title": match_row[3],
+                "status": match_row[4],
+                "start_time": match_row[5],
+                "end_time": match_row[6],
+                "winner": winner,
+                "winner_side": winner_side,
+                "participants": participants,
+                "team_a_score": team_a_score,
+                "team_b_score": team_b_score
+            })
+
+        submission_username = request.args.get("submission_username", "").strip()
+        submission_type = request.args.get("submission_type", "all").strip()
+        submission_status = request.args.get("submission_status", "all").strip()
+        if submission_type not in ("all", "self", "multiplayer"):
+            submission_type = "all"
+
+        cursor.execute(
+            "SELECT DISTINCT status FROM submissions ORDER BY status ASC"
+        )
+        submission_statuses = [row[0] for row in cursor.fetchall()]
+        if submission_status not in ["all"] + submission_statuses:
+            submission_status = "all"
+
+        submission_query = (
+            "SELECT u.username, p.title, "
+            "CASE WHEN s.match_id IS NULL THEN 'Self-learning' "
+            "ELSE 'Multiplayer' END, "
+            "s.attempt_number, s.status, s.passed_test_cases, "
+            "s.total_test_cases, s.points, s.submitted_at, s.code "
+            "FROM submissions s "
+            "JOIN users u ON u.id = s.user_id "
+            "LEFT JOIN problems p ON p.id = s.problem_id "
+            "WHERE 1 = 1"
+        )
+        submission_parameters = []
+        if submission_username:
+            submission_query += " AND u.username LIKE %s"
+            submission_parameters.append("%" + submission_username + "%")
+        if submission_type == "self":
+            submission_query += " AND s.match_id IS NULL"
+        elif submission_type == "multiplayer":
+            submission_query += " AND s.match_id IS NOT NULL"
+        if submission_status != "all":
+            submission_query += " AND s.status = %s"
+            submission_parameters.append(submission_status)
+        submission_query += (
+            " ORDER BY s.submitted_at DESC, s.id DESC"
+        )
+        cursor.execute(submission_query, tuple(submission_parameters))
+        submission_rows = cursor.fetchall()
+        submissions = [
+            {
+                "username": row[0],
+                "problem_title": row[1] or "Unknown Problem",
+                "submission_type": row[2],
+                "attempt_number": int(row[3] or 0),
+                "status": row[4],
+                "passed_test_cases": int(row[5] or 0),
+                "total_test_cases": int(row[6] or 0),
+                "points": int(row[7] or 0),
+                "submitted_at": row[8],
+                "code": row[9] or ""
+            }
+            for row in submission_rows
+        ]
+
+        submission_total = int(admin_stats["total_submissions"] or 0)
+        submission_accepted = int(admin_stats["accepted_submissions"] or 0)
+        submission_success_rate = (
+            (submission_accepted * 100.0 / submission_total)
+            if submission_total > 0 else 0.0
+        )
+
         return render_template(
             "admin.html",
             admin_stats=admin_stats,
@@ -4890,11 +5044,36 @@ def admin():
             content_levels=content_levels,
             problem_search=problem_search,
             level_filter=level_filter,
-            difficulty_filter=difficulty_filter
+            difficulty_filter=difficulty_filter,
+            battles=battles,
+            battle_type=battle_type,
+            battle_status=battle_status,
+            submissions=submissions,
+            submission_username=submission_username,
+            submission_type=submission_type,
+            submission_status=submission_status,
+            submission_statuses=submission_statuses,
+            submission_total=submission_total,
+            submission_accepted=submission_accepted,
+            submission_success_rate=submission_success_rate
         )
     except Exception:
         flash("Unable to load the admin dashboard.")
-        return render_template("admin.html", admin_stats=None)
+        return render_template(
+            "admin.html",
+            admin_stats=None,
+            battles=[],
+            battle_type="all",
+            battle_status="all",
+            submissions=[],
+            submission_username="",
+            submission_type="all",
+            submission_status="all",
+            submission_statuses=[],
+            submission_total=0,
+            submission_accepted=0,
+            submission_success_rate=0.0
+        )
     finally:
         if cursor:
             cursor.close()

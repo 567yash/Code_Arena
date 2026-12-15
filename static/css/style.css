@@ -589,6 +589,71 @@
     font-weight: 700;
 }
 
+.admin-battle-monitoring,
+.admin-submission-monitoring {
+    margin-top: 28px;
+}
+
+.admin-monitoring-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.admin-monitoring-filters input,
+.admin-monitoring-filters select,
+.admin-monitoring-filters button {
+    min-height: 36px;
+}
+
+.admin-submission-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.admin-monitoring-table-wrap {
+    overflow-x: auto;
+}
+
+.admin-monitoring-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #ffffff;
+}
+
+.admin-monitoring-table th,
+.admin-monitoring-table td {
+    border: 1px solid #d9d9d9;
+    padding: 8px;
+    text-align: left;
+    vertical-align: top;
+}
+
+.admin-monitoring-table th {
+    background: #f2f2f2;
+}
+
+.admin-submission-code {
+    min-width: 180px;
+}
+
+.admin-submission-code pre {
+    max-width: 520px;
+    max-height: 360px;
+    overflow: auto;
+    white-space: pre;
+}
+
+.admin-monitoring-empty {
+    border: 1px solid #d9d9d9;
+    padding: 16px;
+    background: #ffffff;
+}
+
 .achievement-card-progress {
     height: 8px;
     margin: 8px 0;
@@ -622,6 +687,10 @@
 
     .admin-summary {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .admin-submission-summary {
+        grid-template-columns: 1fr;
     }
 
     .achievement-grid {
