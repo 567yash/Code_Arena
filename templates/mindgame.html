@@ -4,9 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Programming Challenge - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-    <main>
+    <main class="mindgame-page">
         <h1>Programming Challenge</h1>
 
         {% with messages = get_flashed_messages() %}
@@ -43,5 +45,6 @@
             <p>No programming challenge is available.</p>
         {% endif %}
     </main>
+    <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
 </body>
 </html>

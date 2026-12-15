@@ -1,36 +1,46 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="codearena">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Self-learning - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-    <main>
-        <h1>Self-learning</h1>
-
-        {% with messages = get_flashed_messages() %}
-            {% if messages %}
-                <ul>
-                    {% for message in messages %}
-                        <li>{{ message }}</li>
+<body class="min-h-screen bg-base-100 text-base-content">
+    <main class="learning-page mx-auto w-full max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+        <header class="flex flex-wrap items-center justify-between gap-4">
+            <div><p class="text-xs font-bold uppercase tracking-[0.2em] text-accent">SELF LEARNING</p><h1 class="mt-2 text-3xl font-black sm:text-4xl">Your coding roadmap</h1><p class="mt-2 text-base-content/65">Follow the path, solve challenges, and grow one level at a time.</p></div>
+            <a class="btn btn-ghost gap-2" href="{{ url_for('dashboard') }}"><i data-lucide="arrow-left" class="h-4 w-4"></i>Dashboard</a>
+        </header>
+        {% with messages = get_flashed_messages() %}{% if messages %}<div role="status" class="alert alert-warning">{% for message in messages %}<span>{{ message }}</span>{% endfor %}</div>{% endif %}{% endwith %}
+        <section class="card border border-accent/25 bg-gradient-to-r from-accent/10 via-base-200 to-primary/10 shadow-xl">
+            <div class="card-body flex-row items-center justify-between gap-4"><div><p class="text-xs font-bold uppercase tracking-widest text-accent">CODECAT SAYS</p><h2 class="mt-1 text-xl font-extrabold sm:text-2xl">Every great coder starts with one line.</h2><p class="mt-1 text-sm text-base-content/65">Take your time, have fun, and keep going!</p></div><span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-accent/15 text-accent"><i data-lucide="heart-handshake" class="h-6 w-6"></i></span></div>
+        </section>
+        <section>
+            <div class="mb-4 flex flex-wrap items-end justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-[0.2em] text-accent">30 LEVEL JOURNEY</p><h2 class="mt-1 text-2xl font-black">Choose your next step</h2></div><a class="btn btn-primary btn-sm gap-2" href="{{ url_for('levels') }}"><i data-lucide="map" class="h-4 w-4"></i>Open level map</a></div>
+            {% if learning_levels %}
+                {% set difficulty_groups = learning_levels|groupby(3) %}
+                <div class="space-y-6">
+                    {% for difficulty, group in difficulty_groups %}
+                        <section class="card border border-base-300 bg-base-200/70 shadow-lg" aria-label="{{ difficulty }} difficulty levels"><div class="card-body p-4 sm:p-6"><div class="flex items-center justify-between gap-3"><h3 class="text-lg font-extrabold">{{ difficulty }}</h3><span class="badge badge-outline">{{ group|length }} levels</span></div>
+                            <div class="learning-roadmap-grid mt-2">
+                                {% for level in group %}
+                                    <a class="learning-roadmap-node" href="{{ url_for('levels') }}" aria-label="Level {{ level[1] }} {{ level[2] }}, {{ difficulty }} difficulty">
+                                        <span class="learning-roadmap-connector" aria-hidden="true"></span><span class="learning-roadmap-number">{{ level[1] }}</span><span class="learning-roadmap-title">{{ level[2] }}</span><span class="text-xs text-base-content/50">Level {{ level[1] }}</span>
+                                    </a>
+                                {% endfor %}
+                            </div>
+                        </div></section>
                     {% endfor %}
-                </ul>
+                </div>
+                <p class="text-sm text-base-content/55">For your current unlock status and progress, open the level map.</p>
+            {% else %}
+                <div class="alert alert-info"><i data-lucide="info" class="h-5 w-5"></i><span>Learning levels are unavailable right now.</span></div>
             {% endif %}
-        {% endwith %}
-
-        {% if learning_levels %}
-            <ul>
-                {% for level in learning_levels %}
-                    <li>Level {{ level[1] }} - {{ level[2] }} ({{ level[3] }})</li>
-                {% endfor %}
-            </ul>
-        {% else %}
-            <p>No learning levels are available.</p>
-        {% endif %}
-
-        <p><a href="{{ url_for('levels') }}">View Levels</a></p>
-        <p><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
+        </section>
+        <nav class="flex flex-wrap gap-2" aria-label="Learning navigation"><a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('levels') }}"><i data-lucide="layers-3" class="h-4 w-4"></i>All Levels</a><a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('profile') }}"><i data-lucide="user-round" class="h-4 w-4"></i>Profile</a></nav>
     </main>
+    <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
 </body>
 </html>

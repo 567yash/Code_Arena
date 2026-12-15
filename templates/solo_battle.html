@@ -1,56 +1,57 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="codearena">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>1v1 Battle - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-    <main class="battle-room-page">
-        <h1>1v1 Coding Battle</h1>
+<body class="min-h-screen bg-base-100 text-base-content">
+    <main class="battle-room-page mx-auto w-full max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+        <header><p class="text-xs font-bold uppercase tracking-[0.2em] text-primary">1V1 ARENA</p><h1 class="mt-2 text-3xl font-black">Head-to-head battle</h1></header>
 
         {% with messages = get_flashed_messages() %}
             {% if messages %}
-                <ul>
+                <ul class="space-y-2">
                     {% for message in messages %}
-                        <li>{{ message }}</li>
+                        <li class="alert {% if 'Expired' in message %}alert-warning{% else %}alert-info{% endif %}">{{ message }}{% if 'Expired' in message %}<form action="{{ url_for('solo_battle') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="create"><button class="btn btn-primary btn-sm">Create New Room</button></form>{% endif %}</li>
                     {% endfor %}
                 </ul>
             {% endif %}
         {% endwith %}
 
-        <section>
-            <h2>Create or Join a Room</h2>
+        <section class="grid gap-4 md:grid-cols-2">
+            <article class="card border border-primary/30 bg-base-200 shadow-lg"><div class="card-body"><h2 class="card-title">Create a Room</h2><p class="text-sm text-base-content/60">Open a private room and invite an opponent.</p>
             <form action="{{ url_for('solo_battle') }}" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="create">
                 <button type="submit">Create Room</button>
-            </form>
+            </form></div></article>
 
-            <form action="{{ url_for('solo_battle') }}" method="post">
+            <article class="card border border-base-300 bg-base-200 shadow-lg"><div class="card-body"><h2 class="card-title">Join a Room</h2><form action="{{ url_for('solo_battle') }}" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="join">
                 <label for="room-code">Room Code</label>
                 <input id="room-code" name="room_code" type="text"
                        maxlength="20" autocomplete="off" required>
-                <button type="submit">Join Room</button>
-            </form>
+                <button class="btn btn-accent" type="submit">Join Room</button>
+            </form></div></article>
         </section>
 
         {% if room %}
             <section class="battle-room"
                      data-room-status="{{ room.status }}"
                      data-room-availability="{{ room.availability }}">
-                <h2>Room {{ room.room_code }}</h2>
-                <p><strong>Status:</strong> {{ room.status }}</p>
-                <p><strong>Availability:</strong> {{ room.availability }}</p>
+                <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-xl font-black">Battle room</h2><div class="flex items-center gap-2 rounded-xl border border-base-300 bg-base-100 px-3 py-2"><code class="text-lg font-black tracking-widest">{{ room.room_code }}</code><button type="button" class="btn btn-ghost btn-xs" data-copy-room="{{ room.room_code }}" aria-label="Copy room code"><i data-lucide="copy" class="h-4 w-4"></i></button></div></div>
+                <div class="badge {% if room.status == 'Active' %}badge-success{% else %}badge-info{% endif %}">{{ room.availability }}</div>
 
                 <h3>Players</h3>
-                <ul>
+                <ul class="grid gap-3 sm:grid-cols-2">
                     {% for player in room.players %}
-                        <li>Side {{ player[0] }}: {{ player[2] }}</li>
+                        <li class="rounded-xl border border-primary/30 bg-primary/5 p-4"><span class="text-xs text-base-content/55">PLAYER {{ loop.index }} · SIDE {{ player[0] }}</span><p class="mt-1 font-bold">{{ player[2] }}</p></li>
                     {% endfor %}
+                    {% if room.players|length < 2 %}<li class="rounded-xl border border-dashed border-base-content/25 p-4 text-base-content/45">Waiting for opponent</li>{% endif %}
                 </ul>
 
                 {% if room.availability == "Waiting for opponent" %}
@@ -75,7 +76,7 @@
                         <h3>Defeated</h3>
                     {% endif %}
 
-                    <h3>Battle Results</h3>
+                    <h3 class="mt-5 text-xl font-black">Battle Results</h3>
                     <table>
                         <thead>
                             <tr>
@@ -109,7 +110,7 @@
                             {% endfor %}
                         </tbody>
                     </table>
-                    <p><a href="{{ url_for('battle') }}"><button type="button">Return to Battle Page</button></a></p>
+                    <div class="mt-5 flex flex-wrap gap-2"><a class="btn btn-primary" href="{{ url_for('battle') }}">Battle Lobby</a><a class="btn btn-ghost" href="{{ url_for('history') }}">Match History</a></div>
                 {% endif %}
 
                 {% if room.status == "Waiting" %}
@@ -120,16 +121,17 @@
                         <input type="hidden" name="room_code" value="{{ room.room_code }}">
                         <button type="submit"
                                 {% if room.availability != "Ready" or not current_is_creator %}disabled{% endif %}>
-                            Start Battle
+                            <i data-lucide="swords" class="h-4 w-4"></i>Start Battle
                         </button>
                     </form>
                 {% endif %}
             </section>
         {% endif %}
 
-        <p><a href="{{ url_for('battle') }}">Back to Battles</a></p>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('battle') }}">Back to Battles</a>
     </main>
     <script id="achievement-notifications" type="application/json">{{ achievement_notifications|default([])|tojson }}</script>
     <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
 </body>
 </html>

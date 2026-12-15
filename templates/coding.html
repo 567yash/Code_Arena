@@ -4,12 +4,22 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Coding - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-    <main>
+<body class="coding-workspace-page min-h-screen bg-base-100 text-base-content">
+    <main class="coding-workspace mx-auto w-full max-w-[1600px] px-3 py-5 sm:px-5 lg:px-8">
         {% if battle_mode %}
-            <h1>{{ "2v2" if battle_room.match_type == "2v2" else "1v1" }} Coding Battle - Room {{ battle_room.room_code }}</h1>
+            {% set player_side = namespace(value="") %}
+            {% for player in battle_room.players %}
+                {% if player[1] == session['user_id'] %}
+                    {% set player_side.value = player[0] %}
+                {% endif %}
+            {% endfor %}
+            <h1 data-player-side="{{ player_side.value }}"
+                data-battle-type="{{ battle_room.match_type }}">
+                {{ "2v2" if battle_room.match_type == "2v2" else "1v1" }} Coding Battle - Room {{ battle_room.room_code }}
+            </h1>
             <p><strong>Players:</strong>
                 {% for player in battle_room.players %}
                     {{ player[2] }}{% if not loop.last %} vs {% endif %}
@@ -55,13 +65,13 @@
 
             <h3>Python Code</h3>
             <label for="battle-code">Python code</label>
-            <form id="battle-code-form">
+            <form id="battle-code-form" class="coding-editor-form battle-editor">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="match_id" value="{{ battle_timer.match_id }}">
                 <textarea id="battle-code" name="code" rows="12">{{ battle_problem[6] or "" }}</textarea>
                 <label for="battle-custom-input">Custom input</label>
                 <textarea id="battle-custom-input" name="custom_input" rows="4"></textarea>
-                <div>
+                <div class="battle-editor-actions">
                     <button id="battle-run-button" type="button">Run Code</button>
                     <button id="battle-submit-button" type="submit">Submit Code</button>
                 </div>
@@ -84,14 +94,18 @@
         {% endwith %}
 
         {% if level %}
-            <h1>Level {{ level[1] }} - {{ level[2] }}</h1>
-            <p>Difficulty: {{ level[3] }}</p>
+            {% set run_code_result = session.get('run_code_result') %}
+            {% set submission_result = session.get('submission_result') %}
+            <header class="workspace-topbar mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-base-300 bg-base-200 px-4 py-3 shadow-lg">
+                <div class="min-w-0"><p class="text-xs font-bold uppercase tracking-[0.18em] text-accent">CODEARENA / SELF LEARNING</p><h1 class="mt-1 truncate text-xl font-black sm:text-2xl">Level {{ level[1] }} — {{ level[2] }}</h1><span class="badge badge-primary badge-outline mt-2">{{ level[3] }}</span></div>
+                <a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('levels') }}"><i data-lucide="arrow-left" class="h-4 w-4"></i>All levels</a>
+            </header>
 
             <div id="challenge-timer"
                  data-deadline="{{ challenge_deadline or 0 }}"
                  data-level-id="{{ level[0] }}"
                  data-csrf="{{ csrf_token() }}">
-                <strong>Remaining Time:</strong>
+                <strong><i data-lucide="timer" class="inline h-4 w-4"></i> Remaining Time</strong>
                 <span id="timer-display">00:00</span>
             </div>
 
@@ -99,65 +113,44 @@
                 <p><strong>Time completed. You can continue coding.</strong></p>
             {% endif %}
 
-            <h2>Lessons</h2>
-            {% if lessons %}
-                {% for lesson in lessons %}
-                    <section>
-                        <h3>{{ lesson[0] }}</h3>
-                        <p>{{ lesson[1] }}</p>
-                        {% if lesson[2] %}
-                            <pre><code>{{ lesson[2] }}</code></pre>
-                        {% endif %}
-                    </section>
-                {% endfor %}
-            {% else %}
-                <p>No lessons are available for this level.</p>
-            {% endif %}
-
-            <h2>Coding Problems</h2>
             {% if problems %}
                 {% for problem in problems %}
-                    <section>
-                        <h3>{{ problem[1] }}</h3>
-                        <p>{{ problem[2] }}</p>
-                        <p><strong>Input format:</strong> {{ problem[3] }}</p>
-                        <p><strong>Output format:</strong> {{ problem[4] }}</p>
-                        <p><strong>Constraints:</strong> {{ problem[5] }}</p>
+                    <section class="workspace-problem-card card border border-base-300 bg-base-200 shadow-xl">
+                        <div class="card-body gap-5 p-4 sm:p-6">
+                        <div class="workspace-split-grid">
+                        <article class="min-w-0 space-y-4">
+                        <div><p class="text-xs font-bold uppercase tracking-[0.16em] text-accent">CHALLENGE BRIEF</p><h2 class="mt-1 text-2xl font-black">{{ problem[1] }}</h2><span class="badge badge-primary badge-outline mt-2">{{ level[3] }}</span></div>
+                        <div class="workspace-prose whitespace-pre-wrap text-sm leading-7 text-base-content/80">{{ problem[2] }}</div>
+                        <div class="grid gap-3 sm:grid-cols-2"><div class="workspace-info-card"><h3><i data-lucide="text-cursor-input" class="h-4 w-4"></i>Input format</h3><p>{{ problem[3] }}</p></div><div class="workspace-info-card"><h3><i data-lucide="text-cursor-input" class="h-4 w-4"></i>Output format</h3><p>{{ problem[4] }}</p></div><div class="workspace-info-card sm:col-span-2"><h3><i data-lucide="braces" class="h-4 w-4"></i>Constraints</h3><p>{{ problem[5] }}</p></div></div>
+                        {% if lessons %}<details class="collapse collapse-arrow border border-base-300 bg-base-100"><summary class="collapse-title font-bold">Lessons and examples</summary><div class="collapse-content space-y-4">{% for lesson in lessons %}<article><h3 class="font-bold">{{ lesson[0] }}</h3><p class="mt-1 whitespace-pre-wrap text-sm text-base-content/70">{{ lesson[1] }}</p>{% if lesson[2] %}<pre class="mt-2 overflow-auto rounded-lg bg-neutral p-3 text-sm text-neutral-content"><code>{{ lesson[2] }}</code></pre>{% endif %}</article>{% endfor %}</div></details>{% endif %}
 
                         {% set problem_index = loop.index0 %}
                         {% if test_cases[problem_index] %}
                             <h4>Sample cases</h4>
                             {% for test_case in test_cases[problem_index] %}
-                                <p>Sample input:</p>
-                                <pre><code>{{ test_case[0] }}</code></pre>
-                                <p>Expected output:</p>
-                                <pre><code>{{ test_case[1] }}</code></pre>
+                            <div class="workspace-sample"><p class="text-xs font-bold uppercase tracking-wider text-accent">Sample {{ loop.index }}</p><div class="mt-2 grid gap-2 sm:grid-cols-2"><div><span class="text-xs text-base-content/50">Input</span><pre class="mt-1"><code>{{ test_case[0] }}</code></pre></div><div><span class="text-xs text-base-content/50">Expected output</span><pre class="mt-1"><code>{{ test_case[1] }}</code></pre></div></div></div>
                             {% endfor %}
                         {% else %}
-                            <p>No visible sample test cases are available.</p>
+                            <p class="text-sm text-base-content/55">No visible sample test cases are available.</p>
                         {% endif %}
-
-                        <section>
-                            <h4>Code Editor</h4>
-                            <p>Language: Python</p>
-
-                            <form action="{{ url_for('run_code') }}" method="post">
+                        </article>
+                        <section class="workspace-editor-column min-w-0">
+                            <div class="mb-2 flex items-center justify-between gap-2"><div><h3 class="font-extrabold">Python Editor</h3><p class="text-xs text-base-content/55">Python 3 · Starter code loaded</p></div><button type="button" class="btn btn-ghost btn-xs" data-editor-fullscreen aria-label="Toggle editor fullscreen"><i data-lucide="maximize-2" class="h-4 w-4"></i></button></div>
+                            <form id="coding-form-{{ problem[0] }}" class="coding-editor-form workspace-form" action="{{ url_for('run_code') }}" method="post">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <input type="hidden" name="level_id" value="{{ level[0] }}">
                                 <input type="hidden" name="problem_id" value="{{ problem[0] }}">
-
-                                <label for="code_{{ problem[0] }}">Python code</label>
-                                <textarea id="code_{{ problem[0] }}" name="code" rows="12">{{ problem[6] or "" }}</textarea>
-
-                                <label for="custom_input_{{ problem[0] }}">Custom input</label>
-                                <textarea id="custom_input_{{ problem[0] }}" name="custom_input" rows="4"></textarea>
-
-                                <div>
-                                    <button type="submit" class="challenge-action">Run Code</button>
-                                    <button type="submit" class="challenge-action" formaction="{{ url_for('submit_code') }}">Submit Code</button>
-                                </div>
+                                <div class="editor-shell"><pre class="editor-gutter" aria-hidden="true">1</pre><textarea id="code_{{ problem[0] }}" class="code-editor-input" name="code" rows="16" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Python code editor">{{ problem[6] or "" }}</textarea></div>
+                                <div class="mt-3 flex flex-wrap gap-2"><button type="submit" class="btn btn-primary btn-sm gap-2 workspace-run"><i data-lucide="play" class="h-4 w-4"></i>Run Code</button><button type="submit" class="btn btn-accent btn-sm gap-2 workspace-submit" formaction="{{ url_for('submit_code') }}"><i data-lucide="send" class="h-4 w-4"></i>Submit Solution</button><span class="loading loading-spinner loading-sm ml-auto self-center workspace-loading" hidden aria-label="Processing"></span></div>
                             </form>
+                            <section class="workspace-results mt-4" data-results-panel>
+                                <div role="tablist" class="tabs tabs-boxed workspace-result-tabs" aria-label="Execution panels"><button type="button" role="tab" class="tab tab-active" aria-selected="true" data-result-tab="custom">Custom Input</button><button type="button" role="tab" class="tab" aria-selected="false" data-result-tab="output">Output</button><button type="button" role="tab" class="tab" aria-selected="false" data-result-tab="tests">Test Results</button></div>
+                                <div class="workspace-tab-panel" data-result-panel="custom"><label class="label" for="custom_input_{{ problem[0] }}"><span class="label-text">Standard input</span></label><textarea id="custom_input_{{ problem[0] }}" class="workspace-custom-input" name="custom_input" form="coding-form-{{ problem[0] }}" rows="4" placeholder="Enter custom input…"></textarea></div>
+                                <div class="workspace-tab-panel" data-result-panel="output" hidden><div class="workspace-output-status" aria-live="polite">{% if run_code_result %}{{ run_code_result.status }}{% else %}Run your code to see output.{% endif %}</div><pre class="workspace-output"><code>{% if run_code_result %}{{ run_code_result.output or run_code_result.compile_output or run_code_result.stderr or '' }}{% endif %}</code></pre></div>
+                                <div class="workspace-tab-panel" data-result-panel="tests" hidden>{% if submission_result %}<div class="alert {% if submission_result.status == 'Accepted' %}alert-success{% else %}alert-error{% endif %}"><span>{{ submission_result.status }}</span><strong>{{ submission_result.passed }} / {{ submission_result.total }} passed</strong></div>{% else %}<p class="p-4 text-sm text-base-content/55">Submit your solution to see test results. Hidden test inputs and expected outputs are never displayed.</p>{% endif %}</div>
+                            </section>
                         </section>
+                        </div>
                     </section>
                 {% endfor %}
             {% else %}
@@ -196,8 +189,47 @@
 
         <p><a href="{{ url_for('levels') }}">Back to Levels</a></p>
         {% endif %}
+
+        <aside id="codecat-widget" class="codecat-widget" aria-label="CodeCat voice assistant">
+            <div id="codecat-mascot" class="codecat-mascot" aria-hidden="true">
+                <span class="codecat-ear codecat-ear-left"></span>
+                <span class="codecat-ear codecat-ear-right"></span>
+                <span class="codecat-face">
+                    <span class="codecat-eye codecat-eye-left"></span>
+                    <span class="codecat-eye codecat-eye-right"></span>
+                    <span id="codecat-mouth" class="codecat-mouth"></span>
+                </span>
+            </div>
+            <div class="codecat-panel">
+                <strong>CodeCat</strong>
+                <p id="codecat-message" aria-live="polite">
+                    Hey buddy! How is coding going?
+                </p>
+                <div class="codecat-mode">
+                    <button id="codecat-enable" type="button">Enable Voice</button>
+                    <button id="codecat-mute" type="button" aria-pressed="false">Mute</button>
+                </div>
+                <div class="codecat-mode">
+                    <label for="codecat-mode-select">Mode</label>
+                    <select id="codecat-mode-select">
+                        <option value="text">Text only</option>
+                        <option value="voice">Voice and text</option>
+                    </select>
+                </div>
+                <div class="codecat-volume">
+                    <label for="codecat-volume">Volume</label>
+                    <input id="codecat-volume" type="range" min="0" max="1" step="0.1" value="0.7">
+                </div>
+                <div class="codecat-mode">
+                    <button id="codecat-mic" type="button" disabled>Push to Talk</button>
+                    <button id="codecat-silence" type="button">Stop / Silence</button>
+                </div>
+                <small>Voice recognition may use an external browser recognition service. Microphone audio is not recorded or stored by CodeArena.</small>
+            </div>
+        </aside>
     </main>
     <script id="achievement-notifications" type="application/json">{{ achievement_notifications|default([])|tojson }}</script>
     <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
 </body>
 </html>

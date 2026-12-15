@@ -1,0 +1,17 @@
+{
+  "name": "codearena-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local frontend asset build for CodeArena's Flask application",
+  "scripts": {
+    "build": "npm run build:css && npm run build:icons",
+    "build:css": "tailwindcss --config tailwind.config.js --input frontend/tailwind.css --output static/css/tailwind.css --minify",
+    "build:icons": "esbuild ./frontend/lucide.js --bundle --minify --format=iife --outfile=./static/js/lucide.js"
+  },
+  "devDependencies": {
+    "daisyui": "4.12.24",
+    "esbuild": "0.24.2",
+    "lucide": "0.468.0",
+    "tailwindcss": "3.4.17"
+  }
+}

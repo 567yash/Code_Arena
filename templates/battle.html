@@ -1,37 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="codearena">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Battle - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-    <main class="battle-selection-page">
-        <h1>Battle</h1>
-        <p>Select a battle mode.</p>
+<body class="min-h-screen bg-base-100 text-base-content">
+    <main class="battle-selection-page mx-auto w-full max-w-6xl space-y-7 px-4 py-8 sm:px-6">
+        <header><p class="text-xs font-bold uppercase tracking-[0.2em] text-accent">ARENA LOBBY</p><h1 class="mt-2 text-4xl font-black">Choose your battle</h1><p class="mt-2 text-base-content/60">Challenge solo or bring your teammate.</p></header>
 
-        <section class="battle-options">
-            <article class="battle-option">
-                <h2>1v1 Coding Battle</h2>
-                <p>Create or join a solo coding battle room.</p>
-                <a class="battle-option-button" href="{{ url_for('solo_battle') }}">
-                    Open 1v1 Battle
-                </a>
+        <section class="battle-options grid gap-5 md:grid-cols-2">
+            <article class="battle-option card border border-primary/40 bg-base-200 shadow-xl transition hover:-translate-y-1 hover:shadow-primary/10">
+                <div class="card-body"><span class="grid h-14 w-14 place-items-center rounded-2xl bg-primary/15 text-primary"><i data-lucide="swords" class="h-7 w-7"></i></span><h2 class="card-title mt-2 text-2xl">1v1 Coding Battle</h2>
+                <p class="text-base-content/65">Create a room and race head-to-head, or join with a room code.</p>
+                <a class="btn btn-primary mt-3" href="{{ url_for('solo_battle') }}">Create or Join 1v1</a>
             </article>
 
-            <article class="battle-option">
-                <h2>2v2 Team Battle</h2>
-                <p>Create or join a team coding battle room.</p>
-                <a class="battle-option-button" href="{{ url_for('team_battle') }}">
-                    Open 2v2 Battle
-                </a>
+            <article class="battle-option card border border-accent/40 bg-base-200 shadow-xl transition hover:-translate-y-1 hover:shadow-accent/10">
+                <div class="card-body"><span class="grid h-14 w-14 place-items-center rounded-2xl bg-accent/15 text-accent"><i data-lucide="users-round" class="h-7 w-7"></i></span><h2 class="card-title mt-2 text-2xl">2v2 Team Battle</h2>
+                <p class="text-base-content/65">Build your team, create a room as captain, or join the opposing side.</p>
+                <a class="btn btn-accent mt-3" href="{{ url_for('team_battle') }}">Create or Join 2v2</a>
             </article>
         </section>
 
-        <p><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
+        <a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('dashboard') }}"><i data-lucide="layout-dashboard" class="h-4 w-4"></i>Back to Dashboard</a>
     </main>
     <script id="achievement-notifications" type="application/json">{{ achievement_notifications|default([])|tojson }}</script>
     <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
 </body>
 </html>

@@ -46,6 +46,101 @@ function initializeAchievementNotifications() {
     }
 }
 
+function initializeRoomCodeCopy() {
+    document.querySelectorAll("[data-copy-room]").forEach(function (button) {
+        button.addEventListener("click", async function () {
+            const code = button.dataset.copyRoom || "";
+            try {
+                await navigator.clipboard.writeText(code);
+                const original = button.innerHTML;
+                button.innerHTML = "Copied!";
+                window.setTimeout(function () { button.innerHTML = original; }, 1400);
+            } catch (error) {
+                window.prompt("Copy room code", code);
+            }
+        });
+    });
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializeRoomCodeCopy);
+} else {
+    initializeRoomCodeCopy();
+}
+
+function initializeCodingWorkspace() {
+    document.querySelectorAll(".workspace-problem-card").forEach(function (card) {
+        const editor = card.querySelector(".code-editor-input");
+        const gutter = card.querySelector(".editor-gutter");
+        if (editor && gutter) {
+            const updateLines = function () {
+                const count = Math.max(1, editor.value.split("\n").length);
+                gutter.textContent = Array.from({length: count}, function (_, index) { return String(index + 1); }).join("\n");
+                gutter.scrollTop = editor.scrollTop;
+            };
+            editor.addEventListener("input", updateLines);
+            editor.addEventListener("scroll", function () { gutter.scrollTop = editor.scrollTop; });
+            editor.addEventListener("keydown", function (event) {
+                if (event.key === "Tab") {
+                    event.preventDefault();
+                    const start = editor.selectionStart;
+                    const end = editor.selectionEnd;
+                    editor.setRangeText("    ", start, end, "end");
+                    updateLines();
+                    editor.dispatchEvent(new Event("input", {bubbles: true}));
+                }
+            });
+            updateLines();
+        }
+
+        const tabButtons = card.querySelectorAll("[data-result-tab]");
+        const panels = card.querySelectorAll("[data-result-panel]");
+        tabButtons.forEach(function (button) {
+            button.addEventListener("click", function () {
+                const target = button.dataset.resultTab;
+                tabButtons.forEach(function (item) {
+                    const active = item === button;
+                    item.classList.toggle("tab-active", active);
+                    item.setAttribute("aria-selected", active ? "true" : "false");
+                });
+                panels.forEach(function (panel) { panel.hidden = panel.dataset.resultPanel !== target; });
+            });
+        });
+
+        const form = card.querySelector(".workspace-form");
+        if (form) {
+            form.addEventListener("submit", function (event) {
+                if (form.dataset.processing === "true") {
+                    event.preventDefault();
+                    return;
+                }
+                form.dataset.processing = "true";
+                form.querySelectorAll(".workspace-run, .workspace-submit").forEach(function (button) { button.disabled = true; });
+                const spinner = form.querySelector(".workspace-loading");
+                if (spinner) spinner.hidden = false;
+            });
+        }
+
+        const fullscreen = card.querySelector("[data-editor-fullscreen]");
+        if (fullscreen) fullscreen.addEventListener("click", function () {
+            const column = card.querySelector(".workspace-editor-column");
+            if (!column) return;
+            const active = column.classList.toggle("workspace-editor-fullscreen");
+            fullscreen.setAttribute("aria-pressed", active ? "true" : "false");
+            const icon = fullscreen.querySelector("svg");
+            if (icon) icon.setAttribute("data-lucide", active ? "minimize-2" : "maximize-2");
+            if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+            if (active) card.scrollIntoView({block: "start", behavior: "smooth"});
+        });
+    });
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializeCodingWorkspace);
+} else {
+    initializeCodingWorkspace();
+}
+
 if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initializeAchievementNotifications);
 } else {
@@ -102,6 +197,11 @@ function startChallengeTimer() {
                 timerElement.after(message);
             }
             return;
+        }
+        if (remaining <= 60 &&
+            window.CodeCat &&
+            window.CodeCat.reactLowTime) {
+            window.CodeCat.reactLowTime();
         }
 
         const minutes = Math.floor(remaining / 60);
@@ -178,6 +278,10 @@ function startBattleTimer() {
             .then(function (timer) {
                 remaining = Number(timer.remaining_seconds || 0);
                 renderRemaining();
+                if (remaining <= 60 && remaining > 0 &&
+                    window.CodeCat && window.CodeCat.reactLowTime) {
+                    window.CodeCat.reactLowTime();
+                }
                 displayAchievementNotifications(timer.achievement_notifications);
                 if (timer.player_scores) {
                     const teamAScore = document.getElementById("team-a-score");
@@ -202,6 +306,9 @@ function startBattleTimer() {
                     }
                 }
                 if (timer.status === "Completed") {
+                    if (window.CodeCat && window.CodeCat.reactBattleComplete) {
+                        window.CodeCat.reactBattleComplete(timer.winner_side);
+                    }
                     window.location.reload();
                 }
             })
@@ -338,4 +445,410 @@ if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", setupBattleActions);
 } else {
     setupBattleActions();
+}
+
+function initializeCodeCat() {
+    const widget = document.getElementById("codecat-widget");
+    if (!widget) {
+        return;
+    }
+
+    const message = document.getElementById("codecat-message");
+    const mascot = document.getElementById("codecat-mascot");
+    const mouth = document.getElementById("codecat-mouth");
+    const enableButton = document.getElementById("codecat-enable");
+    const muteButton = document.getElementById("codecat-mute");
+    const modeSelect = document.getElementById("codecat-mode-select");
+    const volumeInput = document.getElementById("codecat-volume");
+    const micButton = document.getElementById("codecat-mic");
+    const silenceButton = document.getElementById("codecat-silence");
+
+    let mode = "text";
+    let muted = false;
+    let volume = 0.7;
+    let recognition = null;
+    let recognitionStarting = false;
+    let recognitionSupported = false;
+    let speaking = false;
+    let speechQueue = [];
+    let idleTimer = null;
+    let lowTimeWarned = false;
+    let idleConversationCount = 0;
+
+    function setMessage(text) {
+        message.textContent = text;
+    }
+
+    function stopMouth() {
+        speaking = false;
+        if (mascot) {
+            mascot.classList.remove("codecat-speaking");
+        }
+    }
+
+    function speakNext() {
+        if (speaking || speechQueue.length === 0) {
+            return;
+        }
+        if (!("speechSynthesis" in window) ||
+            !("SpeechSynthesisUtterance" in window) ||
+            mode !== "voice" ||
+            muted ||
+            volume <= 0) {
+            speechQueue.shift();
+            speakNext();
+            return;
+        }
+
+        const text = speechQueue.shift();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.volume = volume;
+        utterance.rate = 1.02;
+        utterance.pitch = 1.25;
+
+        const voices = window.speechSynthesis.getVoices();
+        const friendlyVoice = voices.find(function (voice) {
+            const name = voice.name.toLowerCase();
+            return voice.lang &&
+                voice.lang.toLowerCase().startsWith("en") &&
+                (name.includes("friendly") ||
+                 name.includes("samantha") ||
+                 name.includes("zira") ||
+                 name.includes("google"));
+        }) || voices.find(function (voice) {
+            return voice.lang &&
+                voice.lang.toLowerCase().startsWith("en");
+        });
+        if (friendlyVoice) {
+            utterance.voice = friendlyVoice;
+        }
+
+        speaking = true;
+        if (mascot) {
+            mascot.classList.add("codecat-speaking");
+        }
+        utterance.onend = function () {
+            stopMouth();
+            window.setTimeout(speakNext, 180);
+        };
+        utterance.onerror = function () {
+            stopMouth();
+            window.setTimeout(speakNext, 180);
+        };
+        window.speechSynthesis.speak(utterance);
+    }
+
+    function say(text) {
+        setMessage(text);
+        if (mode === "voice" && !muted && volume > 0) {
+            speechQueue.push(text);
+            speakNext();
+        }
+    }
+
+    function stopSpeaking() {
+        speechQueue = [];
+        if ("speechSynthesis" in window) {
+            window.speechSynthesis.cancel();
+        }
+        stopMouth();
+    }
+
+    function stopRecognition() {
+        if (recognition) {
+            try {
+                recognition.stop();
+            } catch (error) {
+                // Recognition may already be stopped.
+            }
+        }
+        recognitionStarting = false;
+        if (mascot) {
+            mascot.classList.remove("codecat-listening");
+        }
+    }
+
+    function intentResponse(transcript) {
+        const text = transcript.toLowerCase().trim();
+        if (!text) {
+            return "Are you ready to keep coding?";
+        }
+        if (text.includes("stop") ||
+            text.includes("silence") ||
+            text.includes("quiet")) {
+            stopSpeaking();
+            return "Okay buddy, staying quiet!";
+        }
+        if (text.includes("hello") ||
+            text.includes("hey") ||
+            text.includes("hi ")) {
+            return "Hey buddy! How are you doing?";
+        }
+        if (text.includes("working") ||
+            text.includes("code") ||
+            text.includes("logic")) {
+            return "How is your logic building going?";
+        }
+        if (text.includes("encourage") ||
+            text.includes("motivate") ||
+            text.includes("great") ||
+            text.includes("help")) {
+            return "You are doing great, programmer! Meow, stay focused!";
+        }
+        if (text.includes("approach") ||
+            text.includes("why") ||
+            text.includes("choose")) {
+            return "I can help you think about the approach, but I cannot judge or reveal the solution.";
+        }
+        if (text.includes("enjoy") ||
+            text.includes("fun")) {
+            return "Coding can be fun! Take one clear step at a time.";
+        }
+        if (text.includes("opponent") ||
+            text.includes("battle")) {
+            return "Your opponent might be faster, but steady logic wins the round!";
+        }
+        return "I'm listening, buddy. What would you like to say about your coding session?";
+    }
+
+    function initializeRecognition() {
+        const Recognition = window.SpeechRecognition ||
+            window.webkitSpeechRecognition;
+        if (!Recognition) {
+            micButton.disabled = true;
+            micButton.title = "Speech recognition is not supported in this browser.";
+            return;
+        }
+        recognitionSupported = true;
+
+        recognition = new Recognition();
+        recognition.continuous = false;
+        recognition.interimResults = false;
+        recognition.lang = "en-US";
+
+        recognition.onstart = function () {
+            recognitionStarting = true;
+            micButton.textContent = "Listening...";
+            if (mascot) {
+                mascot.classList.add("codecat-listening");
+            }
+        };
+        recognition.onresult = function (event) {
+            const transcript = event.results[0][0].transcript;
+            say(intentResponse(transcript));
+        };
+        recognition.onerror = function () {
+            say("Microphone listening stopped. Text mode is still available.");
+        };
+        recognition.onend = function () {
+            recognitionStarting = false;
+            micButton.textContent = "Push to Talk";
+            if (mascot) {
+                mascot.classList.remove("codecat-listening");
+            }
+        };
+
+        micButton.disabled = mode !== "voice";
+    }
+
+    function resetIdleTimer() {
+        if (!widget.isConnected) {
+            return;
+        }
+        window.clearTimeout(idleTimer);
+        idleTimer = window.setTimeout(function () {
+            if (!speaking && idleConversationCount < 3) {
+                idleConversationCount += 1;
+                const prompts = [
+                    "Hey buddy! How are you?",
+                    "Is your code working or not?",
+                    "How is your logic building going?",
+                    "Meow! Stay focused!"
+                ];
+                say(prompts[Math.floor(Math.random() * prompts.length)]);
+            }
+        }, 90000);
+    }
+
+    enableButton.addEventListener("click", function () {
+        mode = "voice";
+        modeSelect.value = "voice";
+        enableButton.textContent = "Voice Enabled";
+        micButton.disabled = !recognitionSupported;
+        say("Hey buddy! How are you?");
+        resetIdleTimer();
+    });
+
+    muteButton.addEventListener("click", function () {
+        muted = !muted;
+        muteButton.setAttribute("aria-pressed", String(muted));
+        muteButton.textContent = muted ? "Unmute" : "Mute";
+        if (muted) {
+            stopSpeaking();
+            setMessage("Voice muted. Text messages are still available.");
+        }
+    });
+
+    modeSelect.addEventListener("change", function () {
+        mode = modeSelect.value;
+        if (mode === "text") {
+            stopSpeaking();
+            micButton.disabled = true;
+            stopRecognition();
+            setMessage("Text-only mode is active.");
+        } else {
+            micButton.disabled = !recognitionSupported;
+            say("Voice and text mode is ready!");
+        }
+    });
+
+    volumeInput.addEventListener("input", function () {
+        volume = Number(volumeInput.value);
+        if (volume === 0) {
+            stopSpeaking();
+        }
+    });
+
+    micButton.addEventListener("pointerdown", function (event) {
+        event.preventDefault();
+        if (!recognition || mode !== "voice" || recognitionStarting) {
+            return;
+        }
+        if (micButton.setPointerCapture) {
+            try {
+                micButton.setPointerCapture(event.pointerId);
+            } catch (error) {
+                return;
+            }
+        }
+        try {
+            recognition.start();
+        } catch (error) {
+            return;
+        }
+    });
+    micButton.addEventListener("pointerup", function () {
+        stopRecognition();
+    });
+    micButton.addEventListener("pointercancel", function () {
+        stopRecognition();
+    });
+    micButton.addEventListener("keydown", function (event) {
+        if (event.key !== " " && event.key !== "Enter") {
+            return;
+        }
+        event.preventDefault();
+        if (!recognition || mode !== "voice" || recognitionStarting) {
+            return;
+        }
+        try {
+            recognition.start();
+        } catch (error) {
+            return;
+        }
+    });
+    micButton.addEventListener("keyup", function (event) {
+        if (event.key === " " || event.key === "Enter") {
+            event.preventDefault();
+            stopRecognition();
+        }
+    });
+
+    silenceButton.addEventListener("click", function () {
+        stopRecognition();
+        stopSpeaking();
+        setMessage("Okay buddy, staying quiet!");
+    });
+
+    const editor = widget.closest("main").querySelector("textarea");
+    if (editor) {
+        editor.addEventListener("input", resetIdleTimer);
+    }
+    document.addEventListener("mousemove", resetIdleTimer);
+    document.addEventListener("keydown", resetIdleTimer);
+
+    initializeRecognition();
+    resetIdleTimer();
+
+    window.CodeCat = {
+        say: say,
+        stop: function () {
+            stopRecognition();
+            stopSpeaking();
+        },
+        reactCodingStarted: function () {
+            say("Hey buddy! How are you?");
+        },
+        reactWrongAnswer: function () {
+            say("No worries! Check the logic and try once more.");
+        },
+        reactAccepted: function () {
+            say("You did it, programmer! Accepted, meow!");
+        },
+        reactLowTime: function () {
+            if (!lowTimeWarned) {
+                lowTimeWarned = true;
+                say("Your time is running low. Stay focused!");
+            }
+        },
+        reactBattleComplete: function (winnerSide) {
+            const heading = document.querySelector("[data-player-side]");
+            const playerSide = heading ? heading.getAttribute("data-player-side") : "";
+            if (winnerSide === "Draw") {
+                say("It is a draw! Great teamwork and logic.");
+            } else if (winnerSide === playerSide) {
+                say("Congratulations! You won the battle!");
+            } else {
+                say("Motivating meow! You gave it a great try.");
+            }
+        }
+    };
+
+    window.addEventListener("pagehide", window.CodeCat.stop);
+    window.addEventListener("beforeunload", window.CodeCat.stop);
+
+    const battleSubmission = document.getElementById("battle-submission-status");
+    if (battleSubmission) {
+        const observer = new MutationObserver(function () {
+            const text = battleSubmission.textContent || "";
+            if (text.includes("Status: Accepted")) {
+                window.CodeCat.reactAccepted();
+            } else if (text.includes("Wrong Answer") ||
+                       text.includes("Syntax Error") ||
+                       text.includes("Runtime Error") ||
+                       text.includes("Time Limit Exceeded")) {
+                window.CodeCat.reactWrongAnswer();
+            }
+        });
+        observer.observe(battleSubmission, {
+            childList: true,
+            characterData: true,
+            subtree: true
+        });
+    }
+
+    const selfSubmission = document.querySelector(
+        "h2 + p strong"
+    );
+    const submissionSection = Array.from(document.querySelectorAll("h2"))
+        .find(function (heading) {
+            return heading.textContent.trim() === "Submission Result";
+        });
+    if (submissionSection) {
+        const sectionText = submissionSection.parentElement.textContent || "";
+        if (sectionText.includes("Accepted")) {
+            window.CodeCat.reactAccepted();
+        } else if (sectionText.includes("Wrong Answer") ||
+                   sectionText.includes("Syntax Error") ||
+                   sectionText.includes("Runtime Error") ||
+                   sectionText.includes("Time Limit Exceeded")) {
+            window.CodeCat.reactWrongAnswer();
+        }
+    }
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializeCodeCat);
+} else {
+    initializeCodeCat();
 }

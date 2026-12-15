@@ -133,6 +133,7 @@ def recover_abandoned_pending_submissions():
 
 def sweep_expired_1v1_matches():
     recover_abandoned_pending_submissions()
+    sweep_expired_waiting_rooms()
 
     db = get_db()
     cursor = db.cursor()
@@ -202,6 +203,69 @@ def start_battle_deadline_worker(debug_mode=False):
             app.logger.exception(
                 "Immediate expired 1v1 battle sweep failed"
             )
+
+
+def expire_waiting_room_if_needed(cursor, db, match_id):
+    cursor.execute(
+        "SELECT status, "
+        "UNIX_TIMESTAMP(created_at), UNIX_TIMESTAMP(NOW()) "
+        "FROM matches "
+        "WHERE id = %s "
+        "FOR UPDATE",
+        (match_id,)
+    )
+    match = cursor.fetchone()
+    if not match or match[0] != "Waiting":
+        return False
+
+    created_epoch = int(match[1] or 0)
+    server_epoch = int(match[2] or 0)
+    if server_epoch - created_epoch < 300:
+        return False
+
+    cursor.execute(
+        "UPDATE matches "
+        "SET status = 'Cancelled' "
+        "WHERE id = %s AND status = 'Waiting'",
+        (match_id,)
+    )
+    if cursor.rowcount == 1:
+        db.commit()
+        return True
+    db.rollback()
+    return False
+
+
+def sweep_expired_waiting_rooms():
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "SELECT id "
+            "FROM matches "
+            "WHERE status = 'Waiting' "
+            "AND UNIX_TIMESTAMP(created_at) + 300 <= UNIX_TIMESTAMP(NOW()) "
+            "FOR UPDATE"
+        )
+        match_ids = [row[0] for row in cursor.fetchall()]
+        if not match_ids:
+            db.commit()
+            return 0
+
+        cursor.executemany(
+            "UPDATE matches "
+            "SET status = 'Cancelled' "
+            "WHERE id = %s AND status = 'Waiting'",
+            [(match_id,) for match_id in match_ids]
+        )
+        db.commit()
+        return cursor.rowcount
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+        db.close()
 
 
 def get_challenge_deadline(level_id, time_limit, create_if_missing=True):
@@ -2789,6 +2853,14 @@ def solo_battle():
                     flash("The room code is invalid.")
                     db.rollback()
                     return redirect(url_for("team_battle"))
+                if expire_waiting_room_if_needed(cursor, db, match[0]):
+                    flash("Room Expired. No opponent joined your room. Please create a new room to continue.")
+                    db.commit()
+                    return redirect(url_for("team_battle"))
+                if expire_waiting_room_if_needed(cursor, db, match[0]):
+                    flash("Room Expired. No opponent joined your room. Please create a new room to continue.")
+                    db.commit()
+                    return redirect(url_for("team_battle"))
                 if match[1] != "2v2":
                     flash("This is not a 2v2 battle room.")
                     db.rollback()
@@ -2955,6 +3027,10 @@ def solo_battle():
                     flash("The room code is invalid.")
                     db.rollback()
                     return redirect(url_for("solo_battle"))
+                if expire_waiting_room_if_needed(cursor, db, match[0]):
+                    flash("Room Expired. No opponent joined your room. Please create a new room to continue.")
+                    db.commit()
+                    return redirect(url_for("solo_battle"))
                 if match[2] != "1v1":
                     flash("This is not a 1v1 battle room.")
                     db.rollback()
@@ -3076,6 +3152,10 @@ def solo_battle():
                     flash("The room code is invalid.")
                     db.rollback()
                     return redirect(url_for("solo_battle"))
+                if expire_waiting_room_if_needed(cursor, db, match[0]):
+                    flash("Room Expired. No opponent joined your room. Please create a new room to continue.")
+                    db.commit()
+                    return redirect(url_for("solo_battle"))
                 if match[2] != "1v1":
                     flash("This is not a 1v1 battle room.")
                     db.rollback()
@@ -3152,6 +3232,7 @@ def solo_battle():
 
         room = None
         if match:
+            expire_waiting_room_if_needed(cursor, db, match[0])
             finalize_battle(match[0])
             cursor.execute(
                 "SELECT id, room_code, status, match_type "
@@ -3483,6 +3564,10 @@ def start_team_battle_room(cursor, db, current_user_id):
     if not match:
         flash("The room code is invalid.")
         db.rollback()
+        return redirect(url_for("team_battle"))
+    if expire_waiting_room_if_needed(cursor, db, match[0]):
+        flash("Room Expired. No opponent joined your room. Please create a new room to continue.")
+        db.commit()
         return redirect(url_for("team_battle"))
     if match[2] != "2v2":
         flash("This is not a 2v2 battle room.")
@@ -5201,3 +5286,4 @@ if __name__ == "__main__":
     app.run(debug=True)
 else:
     start_battle_deadline_worker(debug_mode=False)
+    

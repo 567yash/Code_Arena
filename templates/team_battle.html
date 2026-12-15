@@ -1,13 +1,14 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="codearena">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Team Battle - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-    <main class="team-battle-page">
+<body class="min-h-screen bg-base-100 text-base-content">
+    <main class="team-battle-page mx-auto w-full max-w-6xl space-y-5 px-4 py-8 sm:px-6">
         <h1>Team Battle</h1>
 
         {% with messages = get_flashed_messages() %}
@@ -79,17 +80,18 @@
 
         {% if team_room %}
             <section class="team-room">
-                <h2>2v2 Room {{ team_room.room_code }}</h2>
+                <h2>2v2 Room {{ team_room.room_code }} <button type="button" class="btn btn-ghost btn-xs" data-copy-room="{{ team_room.room_code }}" aria-label="Copy room code"><i data-lucide="copy" class="h-4 w-4"></i></button></h2>
                 <p><strong>Status:</strong> {{ team_room.status }}</p>
                 <p><strong>Availability:</strong> {{ team_room.availability }}</p>
 
                 {% for room_team in team_room.teams %}
                     <h3>Team {{ room_team.team_name }}</h3>
                     <p><strong>Captain:</strong> {{ room_team.captain_username }}</p>
-                    <ul>
+                    <ul class="grid gap-2 sm:grid-cols-2">
                         {% for player in room_team.players %}
-                            <li>Side {{ player.side }}: {{ player.username }}</li>
+                            <li>Side {{ player.side }}: {{ player.username }}{% if player.username == room_team.captain_username %} <span class="badge badge-warning badge-sm">Captain</span>{% endif %}</li>
                         {% endfor %}
+                        {% if room_team.players|length < 2 %}<li class="text-base-content/45">Open team slot</li>{% endif %}
                     </ul>
                 {% endfor %}
 
@@ -133,7 +135,7 @@
                             </li>
                         {% endfor %}
                     </ul>
-                    <p><a href="{{ url_for('battle') }}">Return to Battle Page</a></p>
+                    <p><a class="btn btn-primary" href="{{ url_for('battle') }}">Battle Lobby</a> <a class="btn btn-ghost" href="{{ url_for('history') }}">Match History</a></p>
                 {% endif %}
             </section>
         {% endif %}
@@ -184,5 +186,6 @@
     </main>
     <script id="achievement-notifications" type="application/json">{{ achievement_notifications|default([])|tojson }}</script>
     <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
 </body>
 </html>

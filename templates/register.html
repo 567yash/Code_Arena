@@ -4,9 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Register - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-    <main>
+    <main class="auth-page">
         <h1>Register</h1>
 
         {% with messages = get_flashed_messages() %}
@@ -54,5 +56,6 @@
             <a href="{{ url_for('login') }}">Login</a>
         </p>
     </main>
+    <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
 </body>
 </html>

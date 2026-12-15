@@ -1,56 +1,108 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="codearena">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-    <main>
-        <h1>Dashboard</h1>
-        <p>Welcome, {{ username }}!</p>
+<body class="min-h-screen bg-base-100 text-base-content">
+    <main class="game-dashboard mx-auto w-full max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+        <header class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+                <p class="text-xs font-bold uppercase tracking-[0.2em] text-accent">PLAYER COMMAND CENTER</p>
+                <h1 class="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Welcome back, {{ username }}!</h1>
+                <p class="mt-2 text-base-content/65">Your next challenge is ready when you are.</p>
+            </div>
+            {% if dashboard_data %}
+                <div class="badge badge-primary badge-lg gap-2 px-4 py-5 text-sm font-bold shadow-lg shadow-primary/20">
+                    <i data-lucide="shield" class="h-5 w-5" aria-hidden="true"></i>
+                    <span>{{ dashboard_data.player_rank }}</span>
+                </div>
+            {% endif %}
+        </header>
 
         {% with messages = get_flashed_messages() %}
-            {% if messages %}
-                <ul>
-                    {% for message in messages %}
-                        <li>{{ message }}</li>
-                    {% endfor %}
-                </ul>
-            {% endif %}
+            {% if messages %}<div role="status" class="alert alert-warning">{% for message in messages %}<span>{{ message }}</span>{% endfor %}</div>{% endif %}
         {% endwith %}
 
+        <section class="grid gap-5 lg:grid-cols-[1.25fr_0.75fr]" aria-label="Player welcome and learning progress">
+            <article class="card overflow-hidden border border-primary/25 bg-gradient-to-br from-primary/20 via-base-200 to-base-200 shadow-xl">
+                <div class="card-body flex-row items-center justify-between gap-5 sm:p-8">
+                    <div class="max-w-xl">
+                        <p class="text-xs font-bold uppercase tracking-[0.2em] text-accent">CODECAT SAYS</p>
+                        <h2 class="mt-2 text-2xl font-extrabold sm:text-3xl">Ready to level up, {{ username }}?</h2>
+                        <p class="mt-2 text-base-content/70">One puzzle at a time, buddy. Keep your streak of curiosity going!</p>
+                    </div>
+                    <div class="codecat-mini shrink-0" role="img" aria-label="CodeCat mascot">
+                        <span class="codecat-mini-ear codecat-mini-ear-left"></span>
+                        <span class="codecat-mini-ear codecat-mini-ear-right"></span>
+                        <span class="codecat-mini-face"><span class="codecat-mini-eye codecat-mini-eye-left"></span><span class="codecat-mini-eye codecat-mini-eye-right"></span><span class="codecat-mini-mouth"></span></span>
+                    </div>
+                </div>
+            </article>
+            {% if dashboard_data %}
+                {% set level_progress = [100, dashboard_data.current_level * 100 / 30]|min %}
+                <article class="card border border-base-300 bg-base-200 shadow-xl">
+                    <div class="card-body justify-center">
+                        <div class="flex items-center justify-between gap-3">
+                            <div><p class="text-sm font-semibold text-base-content/60">Learning progress</p><h2 class="mt-1 text-2xl font-extrabold">Level {{ dashboard_data.current_level }} <span class="text-base font-medium text-base-content/50">/ 30</span></h2></div>
+                            <span class="badge badge-accent badge-outline">{{ level_progress|round|int }}%</span>
+                        </div>
+                        <progress class="progress progress-primary mt-3 w-full" value="{{ level_progress }}" max="100" aria-label="Current level progress toward level 30"></progress>
+                        <p class="text-sm text-base-content/60">Current level reached out of 30</p>
+                    </div>
+                </article>
+            {% endif %}
+        </section>
+
         {% if dashboard_data %}
-            <h2>User Statistics</h2>
-            <p>Username: {{ username }}</p>
-            <p>Current level: {{ dashboard_data.current_level }}</p>
-            <p>Total XP: {{ dashboard_data.total_xp }}</p>
-            <p>Player rank: {{ dashboard_data.player_rank }}</p>
-            <p>Total wins: {{ dashboard_data.wins }}</p>
-            <p>Total losses: {{ dashboard_data.losses }}</p>
-            <p>Total draws: {{ dashboard_data.draws }}</p>
+            <section class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" aria-label="Player statistics">
+                {% for stat in [
+                    ('sparkles', 'Total XP', dashboard_data.total_xp, 'text-accent'),
+                    ('layers-3', 'Current Level', dashboard_data.current_level, 'text-primary'),
+                    ('trophy', 'Wins', dashboard_data.wins, 'text-success'),
+                    ('swords', 'Losses', dashboard_data.losses, 'text-error'),
+                    ('handshake', 'Draws', dashboard_data.draws, 'text-warning')
+                ] %}
+                    <article class="card border border-base-300 bg-base-200 shadow-md transition duration-200 hover:-translate-y-1 hover:border-primary/50 hover:shadow-lg">
+                        <div class="card-body flex-row items-center gap-3 p-4 sm:p-5">
+                            <i data-lucide="{{ stat[0] }}" class="h-6 w-6 shrink-0 {{ stat[3] }}" aria-hidden="true"></i>
+                            <div class="min-w-0"><p class="truncate text-xs font-medium text-base-content/60 sm:text-sm">{{ stat[1] }}</p><p class="text-xl font-black sm:text-2xl">{{ stat[2] }}</p></div>
+                        </div>
+                    </article>
+                {% endfor %}
+            </section>
+        {% else %}
+            <div role="status" class="alert alert-warning"><i data-lucide="circle-alert" class="h-5 w-5"></i><span>Player statistics are unavailable.</span></div>
         {% endif %}
 
-        <nav>
-            <a href="{{ url_for('profile') }}">Profile</a>
-            <a href="{{ url_for('learning') }}">Self-learning</a>
-            <a href="{{ url_for('levels') }}">Levels</a>
-            <a href="{{ url_for('battle') }}">Battle</a>
-            <a href="{{ url_for('leaderboard') }}">Leaderboard</a>
-            <a href="{{ url_for('friends') }}">Friends</a>
-            <a href="{{ url_for('history') }}">History</a>
-            {% if is_admin %}
-                <a href="{{ url_for('admin') }}">Admin Dashboard</a>
-            {% endif %}
-        </nav>
+        <section aria-label="Coding modes">
+            <div class="mb-4 flex items-end justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-[0.2em] text-accent">CHOOSE YOUR MODE</p><h2 class="mt-1 text-2xl font-black sm:text-3xl">Play &amp; Learn</h2></div></div>
+            <div class="grid gap-4 md:grid-cols-3">
+                <a class="card group border border-base-300 bg-base-200 shadow-lg transition duration-200 hover:-translate-y-1 hover:border-accent/60 hover:shadow-xl" href="{{ url_for('learning') }}">
+                    <div class="card-body"><div class="flex items-center justify-between"><span class="grid h-12 w-12 place-items-center rounded-2xl bg-accent/15 text-accent"><i data-lucide="book-open-check" class="h-6 w-6"></i></span><i data-lucide="arrow-up-right" class="h-5 w-5 text-base-content/40 transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-accent"></i></div><h3 class="mt-3 text-xl font-extrabold">Self Learning</h3><p class="text-sm text-base-content/65">Practice coding problems and build mastery.</p></div>
+                </a>
+                <a class="card group border border-base-300 bg-base-200 shadow-lg transition duration-200 hover:-translate-y-1 hover:border-primary/60 hover:shadow-xl" href="{{ url_for('solo_battle') }}">
+                    <div class="card-body"><div class="flex items-center justify-between"><span class="grid h-12 w-12 place-items-center rounded-2xl bg-primary/15 text-primary"><i data-lucide="swords" class="h-6 w-6"></i></span><i data-lucide="arrow-up-right" class="h-5 w-5 text-base-content/40 transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-primary"></i></div><h3 class="mt-3 text-xl font-extrabold">1v1 Battle</h3><p class="text-sm text-base-content/65">Challenge another programmer head-to-head.</p></div>
+                </a>
+                <a class="card group border border-base-300 bg-base-200 shadow-lg transition duration-200 hover:-translate-y-1 hover:border-secondary/60 hover:shadow-xl" href="{{ url_for('team_battle') }}">
+                    <div class="card-body"><div class="flex items-center justify-between"><span class="grid h-12 w-12 place-items-center rounded-2xl bg-secondary/20 text-secondary"><i data-lucide="users-round" class="h-6 w-6"></i></span><i data-lucide="arrow-up-right" class="h-5 w-5 text-base-content/40 transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-secondary"></i></div><h3 class="mt-3 text-xl font-extrabold">2v2 Battle</h3><p class="text-sm text-base-content/65">Coordinate a team and combine your scores.</p></div>
+                </a>
+            </div>
+        </section>
 
-        <form action="{{ url_for('logout') }}" method="post">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit">Logout</button>
-        </form>
+        <nav class="flex flex-wrap gap-2" aria-label="Dashboard navigation">
+            {% for item in [('user-round', 'Profile', 'profile'), ('users-round', 'Friends', 'friends'), ('trophy', 'Leaderboard', 'leaderboard'), ('history', 'History', 'history'), ('layers-3', 'Levels', 'levels')] %}
+                <a class="btn btn-ghost btn-sm gap-2" href="{{ url_for(item[2]) }}"><i data-lucide="{{ item[0] }}" class="h-4 w-4" aria-hidden="true"></i>{{ item[1] }}</a>
+            {% endfor %}
+            {% if is_admin %}<a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('admin') }}"><i data-lucide="settings-2" class="h-4 w-4"></i>Admin</a>{% endif %}
+            <form class="ml-auto" action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline btn-error btn-sm gap-2" type="submit"><i data-lucide="log-out" class="h-4 w-4"></i>Logout</button></form>
+        </nav>
     </main>
     <script id="achievement-notifications" type="application/json">{{ achievement_notifications|default([])|tojson }}</script>
     <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
 </body>
 </html>

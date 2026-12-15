@@ -1,44 +1,39 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="codearena">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Levels - CodeArena</title>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Levels - CodeArena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-    <main>
-        <h1>Levels</h1>
-
-        {% with messages = get_flashed_messages() %}
-            {% if messages %}
-                <ul>
-                    {% for message in messages %}
-                        <li>{{ message }}</li>
-                    {% endfor %}
-                </ul>
-            {% endif %}
-        {% endwith %}
-
+<body class="min-h-screen bg-base-100 text-base-content">
+    <main class="levels-page mx-auto w-full max-w-7xl space-y-7 px-4 py-8 sm:px-6 lg:px-8">
+        <header class="flex flex-wrap items-center justify-between gap-4"><div><p class="text-xs font-bold uppercase tracking-[0.2em] text-accent">LEVEL SELECT</p><h1 class="mt-2 text-3xl font-black sm:text-4xl">Your progression map</h1><p class="mt-2 text-base-content/65">Complete each challenge to unlock the next step.</p></div><a class="btn btn-ghost gap-2" href="{{ url_for('dashboard') }}"><i data-lucide="arrow-left" class="h-4 w-4"></i>Dashboard</a></header>
+        {% with messages = get_flashed_messages() %}{% if messages %}<div role="status" class="alert alert-warning">{% for message in messages %}<span>{{ message }}</span>{% endfor %}</div>{% endif %}{% endwith %}
         {% if levels_data %}
-            {% for level in levels_data %}
-                <section>
-                    <h2>Level {{ level[1] }} - {{ level[2] }}</h2>
-                    <p>Difficulty: {{ level[3] }}</p>
-                    <p>Time limit: {{ level[4] }} seconds</p>
-                    <p>Status: {{ level[5] }}</p>
-
-                    {% if level[5] == "Unlocked" %}
-                        <a href="{{ url_for('coding', level_id=level[0]) }}">Start</a>
-                    {% elif level[5] == "Completed" %}
-                        <a href="{{ url_for('coding', level_id=level[0]) }}">Practice</a>
-                    {% endif %}
-                </section>
+            {% set completed_count = levels_data|selectattr(5, 'equalto', 'Completed')|list|length %}
+            {% set level_count = levels_data|length %}
+            {% set progress = (completed_count * 100 / level_count) if level_count else 0 %}
+            {% set unlocked = levels_data|selectattr(5, 'equalto', 'Unlocked')|list %}
+            {% set current_level = unlocked|first if unlocked else none %}
+            <section class="card border border-primary/25 bg-base-200 shadow-xl" aria-label="Overall learning progress"><div class="card-body gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p class="text-sm text-base-content/60">Completed levels</p><p class="text-2xl font-black">{{ completed_count }} <span class="text-base font-medium text-base-content/50">/ {{ level_count }}</span></p></div><progress class="progress progress-primary w-full sm:max-w-md" value="{{ progress }}" max="100" aria-label="Overall completed level progress"></progress><span class="badge badge-accent badge-outline">{{ progress|round|int }}% complete</span></div></section>
+            {% if current_level %}<div class="alert border border-primary/30 bg-primary/10 text-base-content"><i data-lucide="target" class="h-5 w-5 text-primary"></i><span>Current unlocked level: <strong>{{ current_level[1] }} — {{ current_level[2] }}</strong></span></div>{% endif %}
+            {% for difficulty, group in levels_data|groupby(3) %}
+                <section class="card border border-base-300 bg-base-200/70 shadow-lg" aria-label="{{ difficulty }} level cards"><div class="card-body p-4 sm:p-6"><div class="mb-2 flex items-center justify-between gap-3"><h2 class="text-xl font-black">{{ difficulty }}</h2><span class="badge badge-outline">{{ group|length }} levels</span></div>
+                    <div class="levels-card-grid">
+                        {% for level in group %}
+                            <article class="level-design-card card {% if level[5] == 'Unlocked' %}level-card-unlocked{% elif level[5] == 'Completed' %}level-card-completed{% else %}level-card-locked{% endif %}">
+                                <div class="card-body gap-3 p-4">
+                                    <div class="flex items-start justify-between gap-2"><span class="badge badge-neutral">LEVEL {{ level[1] }}</span>{% if level[5] == 'Completed' %}<i data-lucide="circle-check-big" class="h-6 w-6 text-success" aria-label="Completed"></i>{% elif level[5] == 'Locked' %}<i data-lucide="lock-keyhole" class="h-5 w-5 text-base-content/45" aria-label="Locked"></i>{% else %}<i data-lucide="sparkles" class="h-5 w-5 text-accent" aria-label="Unlocked"></i>{% endif %}</div>
+                                    <div class="min-h-14"><h3 class="line-clamp-2 text-lg font-extrabold">{{ level[2] }}</h3><p class="mt-1 text-xs text-base-content/55">{{ level[3] }} difficulty · {{ level[4] }} seconds</p></div>
+                                    {% if level[5] == 'Unlocked' %}<a class="btn btn-primary btn-sm mt-auto w-full gap-2" href="{{ url_for('coding', level_id=level[0]) }}"><i data-lucide="play" class="h-4 w-4"></i>Start Challenge</a>{% elif level[5] == 'Completed' %}<a class="btn btn-outline btn-success btn-sm mt-auto w-full gap-2" href="{{ url_for('coding', level_id=level[0]) }}"><i data-lucide="rotate-ccw" class="h-4 w-4"></i>Practice Again</a>{% else %}<button class="btn btn-ghost btn-sm mt-auto w-full" type="button" disabled><i data-lucide="lock-keyhole" class="h-4 w-4"></i>Locked</button>{% endif %}
+                                </div>
+                            </article>
+                        {% endfor %}
+                    </div>
+                </div></section>
             {% endfor %}
-        {% else %}
-            <p>No levels are available.</p>
-        {% endif %}
-
-        <p><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
+        {% else %}<div class="alert alert-info"><i data-lucide="info" class="h-5 w-5"></i><span>No levels are available.</span></div>{% endif %}
+        <nav class="flex flex-wrap gap-2" aria-label="Level navigation"><a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('learning') }}"><i data-lucide="map" class="h-4 w-4"></i>Learning Roadmap</a><a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('profile') }}"><i data-lucide="user-round" class="h-4 w-4"></i>Profile</a></nav>
     </main>
+    <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
 </body>
 </html>
