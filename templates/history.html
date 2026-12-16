@@ -1,212 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="codearena">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Battle History - CodeArena</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-    <main class="history-page">
-        <h1>Battle History</h1>
+<body class="min-h-screen bg-base-100 text-base-content">
+<main class="history-page mx-auto w-full max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+    <header class="flex flex-wrap items-end justify-between gap-4"><div><p class="text-xs font-bold uppercase tracking-[0.2em] text-accent">YOUR COMPETITIVE RECORD</p><h1 class="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Battle History</h1><p class="mt-2 text-base-content/65">Review every completed challenge and track your progress.</p></div>{% if detail_match %}<a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('history') }}"><i data-lucide="arrow-left" class="h-4 w-4"></i>All matches</a>{% else %}<a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('dashboard') }}"><i data-lucide="layout-dashboard" class="h-4 w-4"></i>Dashboard</a>{% endif %}</header>
+    {% with messages = get_flashed_messages() %}{% if messages %}<div role="status" class="alert alert-warning">{% for message in messages %}<span>{{ message }}</span>{% endfor %}</div>{% endif %}{% endwith %}
 
-        {% with messages = get_flashed_messages() %}
-            {% if messages %}
-                <ul class="history-flashes">
-                    {% for message in messages %}
-                        <li>{{ message }}</li>
-                    {% endfor %}
-                </ul>
-            {% endif %}
-        {% endwith %}
-
-        {% if detail_match %}
-            <p class="history-back"><a href="{{ url_for('history') }}">&larr; Back to Match History</a></p>
-
-            <section class="match-detail">
-                <header class="match-detail-header">
-                    <div>
-                        <h2>{{ detail_match.problem_title }}</h2>
-                        <p><strong>Match type:</strong> {{ detail_match.match_type }}</p>
-                    </div>
-                    <span class="result-indicator result-indicator-{{ detail_match.result|lower }}">
-                        {{ detail_match.result }}
-                    </span>
-                </header>
-
-                <h3>Participants</h3>
-                {% if detail_match.match_type == "1v1" %}
-                    <ul class="participant-list">
-                        {% for participant in detail_match.participants %}
-                            <li>
-                                Side {{ participant.side }}: {{ participant.username }}
-                                - Score {{ participant.score }},
-                                {{ participant.attempts }} attempts,
-                                {% if participant.completion_time is none %}no completion time{% else %}{{ participant.completion_time }} seconds{% endif %}
-                                - {{ participant.result }}
-                            </li>
-                        {% endfor %}
-                    </ul>
-                {% else %}
-                    <ul class="participant-list">
-                        {% for participant in detail_match.participants %}
-                            <li>
-                                {{ participant.team_name or "Unknown team" }}
-                                (Side {{ participant.side }}): {{ participant.username }}
-                                - Score {{ participant.score }},
-                                {{ participant.attempts }} attempts,
-                                {% if participant.completion_time is none %}no completion time{% else %}{{ participant.completion_time }} seconds{% endif %}
-                                - {{ participant.result }}
-                            </li>
-                        {% endfor %}
-                    </ul>
-                    <p class="combined-team-score">
-                        <strong>Combined team scores:</strong>
-                        Side A {{ detail_match.team_a_score }} - Side B {{ detail_match.team_b_score }}
-                    </p>
-                {% endif %}
-
-                <div class="history-record-details">
-                    <p><strong>Your individual score:</strong> {{ detail_match.score }}</p>
-                    <p><strong>Your attempts:</strong> {{ detail_match.attempts }}</p>
-                    <p>
-                        <strong>Completion time:</strong>
-                        {% if detail_match.completion_time is none %}Not recorded{% else %}{{ detail_match.completion_time }} seconds{% endif %}
-                    </p>
-                    <p><strong>Earned XP:</strong> {{ detail_match.earned_xp }}</p>
-                    <p><strong>Completed:</strong> {{ detail_match.completed_at }}</p>
-                </div>
-            </section>
-
-            <section class="submission-review" aria-label="Your match submissions">
-                <h2>Your Submissions</h2>
-                {% if submissions %}
-                    <div class="submission-list">
-                        {% for submission in submissions %}
-                            <article class="submission-record{% if submission.status == 'Accepted' %} submission-accepted{% endif %}">
-                                <header class="submission-header">
-                                    <h3>Attempt {{ submission.attempt_number }}</h3>
-                                    <span class="submission-status{% if submission.status == 'Accepted' %} status-accepted{% endif %}">
-                                        {{ submission.status }}
-                                        {% if submission.status == "Accepted" %}- Accepted{% endif %}
-                                    </span>
-                                </header>
-                                <p>
-                                    <strong>Test cases:</strong>
-                                    {{ submission.passed_test_cases }}/{{ submission.total_test_cases }} passed
-                                </p>
-                                <p><strong>Points:</strong> {{ submission.points }}</p>
-                                <p><strong>Submitted:</strong> {{ submission.submitted_at }}</p>
-                                <details class="submitted-code">
-                                    <summary>View submitted Python code</summary>
-                                    <pre><code>{{ submission.code }}</code></pre>
-                                </details>
-                            </article>
-                        {% endfor %}
-                    </div>
-                {% else %}
-                    <p class="submission-empty">No submissions were recorded for this match.</p>
-                {% endif %}
-            </section>
-        {% else %}
-
-        <section class="performance-summary" aria-label="Battle performance summary">
-            <article class="summary-card">
-                <span class="summary-label">Completed matches</span>
-                <strong>{{ performance_summary.total_completed }}</strong>
-            </article>
-            <article class="summary-card summary-win">
-                <span class="summary-label">Wins</span>
-                <strong>{{ performance_summary.wins }}</strong>
-            </article>
-            <article class="summary-card summary-loss">
-                <span class="summary-label">Losses</span>
-                <strong>{{ performance_summary.losses }}</strong>
-            </article>
-            <article class="summary-card summary-draw">
-                <span class="summary-label">Draws</span>
-                <strong>{{ performance_summary.draws }}</strong>
-            </article>
-            <article class="summary-card summary-rate">
-                <span class="summary-label">Win rate</span>
-                <strong>{{ performance_summary.win_rate }}%</strong>
-            </article>
-        </section>
-
-        <form class="history-filters" method="get" action="{{ url_for('history') }}">
-            <label for="match-type">Match type</label>
-            <select id="match-type" name="match_type">
-                <option value="all" {% if selected_match_type == "all" %}selected{% endif %}>All matches</option>
-                <option value="1v1" {% if selected_match_type == "1v1" %}selected{% endif %}>1v1</option>
-                <option value="2v2" {% if selected_match_type == "2v2" %}selected{% endif %}>2v2</option>
-            </select>
-
-            <label for="match-result">Result</label>
-            <select id="match-result" name="result">
-                <option value="all" {% if selected_result == "all" %}selected{% endif %}>All results</option>
-                <option value="win" {% if selected_result == "win" %}selected{% endif %}>Win</option>
-                <option value="loss" {% if selected_result == "loss" %}selected{% endif %}>Loss</option>
-                <option value="draw" {% if selected_result == "draw" %}selected{% endif %}>Draw</option>
-            </select>
-
-            <button type="submit">Apply Filters</button>
-        </form>
-
-        {% if history_records %}
-            <section class="history-list" aria-label="Completed battles">
-                {% for record in history_records %}
-                    <article class="history-record result-{{ record.result|lower }}">
-                        <header class="history-record-header">
-                            <div>
-                                <h2>{{ record.problem_title }}</h2>
-                                <p>{{ record.match_type }} Match</p>
-                            </div>
-                            <span class="result-indicator result-indicator-{{ record.result|lower }}">
-                                {{ record.result }}
-                            </span>
-                        </header>
-
-                        {% if record.match_type == "1v1" %}
-                            <p><strong>Opponent:</strong> {{ record.opponent_or_team or "Unknown player" }}</p>
-                        {% else %}
-                            <p><strong>Team:</strong> {{ record.opponent_or_team or "Unknown team" }}</p>
-                            {% if record.teammate %}
-                                <p><strong>Teammate:</strong> {{ record.teammate }}</p>
-                            {% endif %}
-                            <p><strong>Opponent team:</strong> {{ record.opponent_team or "Unknown team" }}</p>
-                            <p>
-                                <strong>Combined team scores:</strong>
-                                {{ record.team_score or 0 }} - {{ record.opponent_team_score or 0 }}
-                            </p>
-                        {% endif %}
-
-                        <div class="history-record-details">
-                            <p><strong>Individual score:</strong> {{ record.score }}</p>
-                            <p><strong>Attempts:</strong> {{ record.attempts }}</p>
-                            <p>
-                                <strong>Completion time:</strong>
-                                {% if record.completion_time is none %}Not recorded{% else %}{{ record.completion_time }} seconds{% endif %}
-                            </p>
-                            <p><strong>Earned XP:</strong> {{ record.earned_xp }}</p>
-                            <p><strong>Completed:</strong> {{ record.completed_at }}</p>
-                        </div>
-                        <p class="history-view-details">
-                            <a href="{{ url_for('match_history_details', match_id=record.match_id) }}">View Details</a>
-                        </p>
-                    </article>
-                {% endfor %}
-            </section>
-        {% else %}
-            <section class="history-empty">
-                <h2>No match history yet</h2>
-                <p>Complete a 1v1 or 2v2 battle and it will appear here.</p>
-            </section>
-        {% endif %}
-
-        <p class="history-back"><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
-        {% endif %}
-    </main>
-    <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
-</body>
-</html>
+    {% if detail_match %}
+    <section class="card overflow-hidden border border-base-300 bg-base-200 shadow-xl" aria-label="Match details"><div class="match-detail-top result-{{ detail_match.result|lower }} p-5 sm:p-7"><div class="flex flex-wrap items-start justify-between gap-4"><div><span class="badge badge-outline mb-3">{{ detail_match.match_type }} BATTLE</span><h2 class="break-words text-2xl font-black sm:text-3xl">{{ detail_match.problem_title }}</h2><p class="mt-2 text-sm text-base-content/65">Completed {{ detail_match.completed_at }}</p></div><span class="result-indicator result-indicator-{{ detail_match.result|lower }}">{% if detail_match.result == 'Win' %}Victory{% elif detail_match.result == 'Loss' %}Defeat{% else %}Draw{% endif %}</span></div></div>
+        <div class="grid gap-4 border-t border-base-300 p-5 sm:grid-cols-2 lg:grid-cols-4 sm:p-7"><div class="match-stat"><span>Your score</span><strong>{{ detail_match.score }}</strong></div><div class="match-stat"><span>Attempts</span><strong>{{ detail_match.attempts }}</strong></div><div class="match-stat"><span>Completion time</span><strong>{% if detail_match.completion_time is none %}Not recorded{% else %}{{ detail_match.completion_time }} sec{% endif %}</strong></div><div class="match-stat"><span>Earned XP</span><strong class="text-accent">+{{ detail_match.earned_xp }} XP</strong></div></div>
+    </section>
+    <section class="card border border-base-300 bg-base-200 shadow-lg"><div class="card-body p-5 sm:p-6"><div class="mb-2 flex items-center gap-3"><i data-lucide="users-round" class="h-5 w-5 text-primary"></i><h2 class="text-xl font-extrabold">Match participants</h2></div>
+        {% if detail_match.match_type == '1v1' %}<div class="grid gap-3 sm:grid-cols-2">{% for participant in detail_match.participants %}<article class="participant-card rounded-xl border border-base-300 bg-base-100 p-4"><div class="flex items-center justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-wider text-base-content/55">SIDE {{ participant.side }}</p><h3 class="mt-1 break-all font-bold">{{ participant.username }}</h3></div><span class="badge badge-outline">{% if participant.result == 'Win' %}Victory{% elif participant.result == 'Loss' %}Defeat{% else %}Draw{% endif %}</span></div><div class="mt-4 grid grid-cols-3 gap-2 text-sm"><p><span class="block text-xs text-base-content/55">Score</span><strong>{{ participant.score }}</strong></p><p><span class="block text-xs text-base-content/55">Attempts</span><strong>{{ participant.attempts }}</strong></p><p><span class="block text-xs text-base-content/55">Time</span><strong>{% if participant.completion_time is none %}—{% else %}{{ participant.completion_time }}s{% endif %}</strong></p></div></article>{% endfor %}</div>
+        {% else %}<div class="grid gap-4 md:grid-cols-2"><section class="rounded-xl border border-primary/30 bg-base-100 p-4"><h3 class="mb-3 font-bold text-primary">Side A · {{ detail_match.team_a_score }} pts</h3><ul class="space-y-3">{% for participant in detail_match.participants if participant.side == 'A' %}<li class="flex justify-between gap-3 border-t border-base-300 pt-3"><span class="break-all">{{ participant.username }}{% if participant.team_name %}<small class="block text-base-content/55">{{ participant.team_name }}</small>{% endif %}</span><span class="shrink-0 text-right text-sm">{{ participant.score }} pts<br><span class="text-base-content/55">{{ participant.attempts }} attempts</span></span></li>{% endfor %}</ul></section><section class="rounded-xl border border-secondary/30 bg-base-100 p-4"><h3 class="mb-3 font-bold text-secondary">Side B · {{ detail_match.team_b_score }} pts</h3><ul class="space-y-3">{% for participant in detail_match.participants if participant.side == 'B' %}<li class="flex justify-between gap-3 border-t border-base-300 pt-3"><span class="break-all">{{ participant.username }}{% if participant.team_name %}<small class="block text-base-content/55">{{ participant.team_name }}</small>{% endif %}</span><span class="shrink-0 text-right text-sm">{{ participant.score }} pts<br><span class="text-base-content/55">{{ participant.attempts }} attempts</span></span></li>{% endfor %}</ul></section></div>{% endif %}
+    </div></section>
+    <section class="card border border-base-300 bg-base-200 shadow-lg" aria-label="Your previous submissions"><div class="card-body p-5 sm:p-6"><div class="mb-2 flex items-center gap-3"><i data-lucide="file-code-2" class="h-5 w-5 text-accent"></i><div><h2 class="text-xl font-extrabold">Your submissions</h2><p class="text-sm text-base-content/60">Private, read-only copies of your submitted code.</p></div></div>
+        {% if submissions %}<div class="space-y-3">{% for submission in submissions %}<details class="collapse collapse-arrow border border-base-300 bg-base-100"><summary class="collapse-title flex min-h-0 items-center gap-3 py-4 pr-12"><span class="badge badge-ghost">Attempt {{ submission.attempt_number }}</span><span class="badge {% if submission.status == 'Accepted' %}badge-success{% else %}badge-warning{% endif %}">{{ submission.status }}</span><span class="ml-auto hidden text-sm text-base-content/60 sm:inline">{{ submission.points }} pts</span></summary><div class="collapse-content"><div class="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-base-content/60"><span>Points: {{ submission.points }}</span><span>Submitted: {{ submission.submitted_at }}</span></div><div class="readonly-code-wrap"><pre class="readonly-code" aria-label="Read-only submitted code"><code>{{ submission.code }}</code></pre></div></div></details>{% endfor %}</div>{% else %}<div class="empty-state"><i data-lucide="file-code-2" class="h-7 w-7"></i><p>No submissions recorded</p><span>There are no saved submissions for this match.</span></div>{% endif %}
+    </div></section>
+    {% else %}
+    <section class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" aria-label="Battle performance summary"><article class="summary-card"><span><i data-lucide="swords" class="h-4 w-4"></i> Total battles</span><strong>{{ performance_summary.total_completed }}</strong></article><article class="summary-card summary-win"><span><i data-lucide="trophy" class="h-4 w-4"></i> Wins</span><strong>{{ performance_summary.wins }}</strong></article><article class="summary-card summary-loss"><span><i data-lucide="circle-x" class="h-4 w-4"></i> Losses</span><strong>{{ performance_summary.losses }}</strong></article><article class="summary-card summary-draw"><span><i data-lucide="equal" class="h-4 w-4"></i> Draws</span><strong>{{ performance_summary.draws }}</strong></article><article class="summary-card summary-rate col-span-2 sm:col-span-1"><span><i data-lucide="chart-no-axes-column-increasing" class="h-4 w-4"></i> Win rate</span><strong>{{ performance_summary.win_rate }}%</strong></article></section>
+    <form class="card border border-base-300 bg-base-200 shadow-md" method="get" action="{{ url_for('history') }}"><div class="card-body grid gap-4 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"><div class="form-control"><label class="label" for="match-type"><span class="label-text font-semibold">Battle type</span></label><select class="select select-bordered w-full" id="match-type" name="match_type"><option value="all" {% if selected_match_type == 'all' %}selected{% endif %}>All matches</option><option value="1v1" {% if selected_match_type == '1v1' %}selected{% endif %}>1v1</option><option value="2v2" {% if selected_match_type == '2v2' %}selected{% endif %}>2v2</option></select></div><div class="form-control"><label class="label" for="match-result"><span class="label-text font-semibold">Result</span></label><select class="select select-bordered w-full" id="match-result" name="result"><option value="all" {% if selected_result == 'all' %}selected{% endif %}>All results</option><option value="win" {% if selected_result == 'win' %}selected{% endif %}>Victory</option><option value="loss" {% if selected_result == 'loss' %}selected{% endif %}>Defeat</option><option value="draw" {% if selected_result == 'draw' %}selected{% endif %}>Draw</option></select></div><button class="btn btn-primary gap-2" type="submit"><i data-lucide="list-filter" class="h-4 w-4"></i>Apply filters</button></div></form>
+    {% if history_records %}<section class="space-y-4" aria-label="Completed battles">{% for record in history_records %}<article class="history-record result-{{ record.result|lower }} card border border-base-300 bg-base-200 shadow-lg"><div class="card-body gap-5 p-5 sm:p-6"><header class="flex flex-wrap items-start justify-between gap-4"><div class="flex min-w-0 items-start gap-3"><span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><i data-lucide="{% if record.match_type == '2v2' %}users-round{% else %}swords{% endif %}" class="h-5 w-5"></i></span><div class="min-w-0"><div class="mb-1 flex flex-wrap gap-2"><span class="badge badge-outline">{{ record.match_type }} BATTLE</span><span class="badge badge-ghost">{{ record.completed_at }}</span></div><h2 class="break-words text-xl font-extrabold">{{ record.problem_title }}</h2></div></div><span class="result-indicator result-indicator-{{ record.result|lower }}">{% if record.result == 'Win' %}Victory{% elif record.result == 'Loss' %}Defeat{% else %}Draw{% endif %}</span></header>
+        <div class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">{% if record.match_type == '1v1' %}<p class="history-detail-chip"><span>Opponent</span><strong class="break-words">{{ record.opponent_or_team or 'Unknown player' }}</strong></p>{% else %}<p class="history-detail-chip"><span>Your team</span><strong class="break-words">{{ record.opponent_or_team or 'Unknown team' }}</strong></p>{% if record.teammate %}<p class="history-detail-chip"><span>Teammate</span><strong class="break-words">{{ record.teammate }}</strong></p>{% endif %}<p class="history-detail-chip"><span>Opponent team</span><strong class="break-words">{{ record.opponent_team or 'Unknown team' }}</strong></p><p class="history-detail-chip"><span>Team score</span><strong>{{ record.team_score or 0 }} – {{ record.opponent_team_score or 0 }}</strong></p>{% endif %}<p class="history-detail-chip"><span>Your score</span><strong>{{ record.score }}</strong></p><p class="history-detail-chip"><span>Attempts</span><strong>{{ record.attempts }}</strong></p><p class="history-detail-chip"><span>Completion time</span><strong>{% if record.completion_time is none %}Not recorded{% else %}{{ record.completion_time }} sec{% endif %}</strong></p><p class="history-detail-chip"><span>Earned XP</span><strong class="text-accent">+{{ record.earned_xp }} XP</strong></p></div>
+        <div class="flex justify-end border-t border-base-300 pt-4"><a class="btn btn-outline btn-primary btn-sm gap-2" href="{{ url_for('match_history_details', match_id=record.match_id) }}">View match details<i data-lucide="arrow-right" class="h-4 w-4"></i></a></div>
+    </div></article>{% endfor %}</section>{% else %}<section class="card border border-dashed border-base-300 bg-base-200/70"><div class="card-body items-center py-16 text-center"><span class="grid h-16 w-16 place-items-center rounded-2xl bg-primary/10 text-primary"><i data-lucide="history" class="h-8 w-8"></i></span><h2 class="mt-3 text-xl font-extrabold">No battles found</h2><p class="max-w-md text-base-content/65">Your completed battles will appear here. Try another filter or jump into the arena.</p><a href="{{ url_for('battle') }}" class="btn btn-primary btn-sm mt-2">Find a battle</a></div></section>{% endif %}
+    <section class="card border border-accent/20 bg-base-200/70" aria-label="CodeCat encouragement"><div class="card-body flex-row items-center gap-4 p-4 sm:p-5"><div class="codecat-mini shrink-0" role="img" aria-label="CodeCat mascot"><span class="codecat-mini-ear codecat-mini-ear-left"></span><span class="codecat-mini-ear codecat-mini-ear-right"></span><span class="codecat-mini-face"><span class="codecat-mini-eye codecat-mini-eye-left"></span><span class="codecat-mini-eye codecat-mini-eye-right"></span><span class="codecat-mini-mouth"></span></span></div><div><p class="text-xs font-bold uppercase tracking-widest text-accent">CODECAT SAYS</p><p class="mt-1 font-semibold">Every match teaches you something. Your progress is adding up!</p></div></div></section>
+    {% endif %}
+</main><script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
+</body></html>

@@ -1,125 +1,33 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="codearena">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Friends - CodeArena</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-    <main class="friends-page">
-        <h1>Friends</h1>
+<body class="min-h-screen bg-base-100 text-base-content">
+<main class="friends-page mx-auto w-full max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+    <header class="flex flex-wrap items-end justify-between gap-4"><div><p class="text-xs font-bold uppercase tracking-[0.2em] text-accent">YOUR PLAYER NETWORK</p><h1 class="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Friends</h1><p class="mt-2 text-base-content/65">Find players and manage your connections.</p></div><a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('dashboard') }}"><i data-lucide="layout-dashboard" class="h-4 w-4"></i>Dashboard</a></header>
+    {% with messages = get_flashed_messages() %}{% if messages %}<div role="status" class="alert alert-info">{% for message in messages %}<span>{{ message }}</span>{% endfor %}</div>{% endif %}{% endwith %}
 
-        {% with messages = get_flashed_messages() %}
-            {% if messages %}
-                <ul>
-                    {% for message in messages %}
-                        <li>{{ message }}</li>
-                    {% endfor %}
-                </ul>
-            {% endif %}
-        {% endwith %}
+    <section class="card border border-primary/25 bg-gradient-to-r from-primary/15 via-base-200 to-base-200 shadow-lg" aria-labelledby="find-players-title"><div class="card-body gap-5 p-5 sm:p-7"><div class="flex items-start gap-3"><span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"><i data-lucide="user-round-search" class="h-5 w-5"></i></span><div><h2 id="find-players-title" class="text-xl font-extrabold">Find players</h2><p class="text-sm text-base-content/65">Search by username to send a friend request.</p></div></div>
+        <form class="flex flex-col gap-3 sm:flex-row" action="{{ url_for('friends') }}" method="get"><label class="sr-only" for="friend-search">Search by username</label><div class="relative min-w-0 flex-1"><i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-base-content/45"></i><input id="friend-search" class="input input-bordered w-full pl-10" type="text" name="username" value="{{ search_query }}" maxlength="50" placeholder="Enter a username" autocomplete="off"></div><button class="btn btn-primary gap-2" type="submit"><i data-lucide="search" class="h-4 w-4"></i>Search</button></form>
+        {% if search_query %}<div class="space-y-3"><h3 class="text-sm font-bold uppercase tracking-wider text-base-content/60">Search results</h3>{% if search_results %}<ul class="divide-y divide-base-300 overflow-hidden rounded-xl border border-base-300 bg-base-100">{% for result in search_results %}<li class="flex flex-wrap items-center justify-between gap-3 p-4"><div class="flex min-w-0 items-center gap-3"><div class="avatar placeholder"><div class="h-10 w-10 rounded-xl bg-secondary/15 font-bold text-secondary"><span>{{ result.username[:1]|upper }}</span></div></div><span class="break-all font-bold">{{ result.username }}</span></div><div class="flex flex-wrap items-center gap-2">{% if result.status == 'None' %}<span class="badge badge-ghost">No connection</span><form action="{{ url_for('friends') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="send"><input type="hidden" name="user_id" value="{{ result.id }}"><button class="btn btn-primary btn-sm gap-2" type="submit"><i data-lucide="user-plus" class="h-4 w-4"></i>Send request</button></form>{% elif result.status == 'Request Sent' %}<span class="badge badge-warning badge-outline">Request sent</span>{% elif result.status == 'Request Received' %}<span class="badge badge-info badge-outline">Request received</span>{% elif result.status == 'Friends' %}<span class="badge badge-success badge-outline">Friends</span>{% else %}<span class="badge badge-ghost">{{ result.status }}</span>{% endif %}</div></li>{% endfor %}</ul>{% else %}<p class="rounded-xl border border-dashed border-base-300 p-5 text-center text-sm text-base-content/60">No matching users found.</p>{% endif %}</div>{% endif %}
+    </div></section>
 
-        <section>
-            <h2>Find Users</h2>
-            <form action="{{ url_for('friends') }}" method="get">
-                <label for="friend-search">Username</label>
-                <input id="friend-search" type="text" name="username"
-                       value="{{ search_query }}" maxlength="50">
-                <button type="submit">Search</button>
-            </form>
+    <div class="grid gap-6 lg:grid-cols-2">
+        <section class="card border border-base-300 bg-base-200 shadow-lg" aria-labelledby="my-friends-title"><div class="card-body p-5 sm:p-6"><div class="flex items-center justify-between gap-3"><div class="flex items-center gap-3"><span class="grid h-10 w-10 place-items-center rounded-xl bg-success/10 text-success"><i data-lucide="users-round" class="h-5 w-5"></i></span><div><h2 id="my-friends-title" class="text-lg font-extrabold">My Friends</h2><p class="text-xs text-base-content/60">Your accepted connections</p></div></div><span class="badge badge-ghost">{{ friends_list|length }}</span></div>
+            {% if friends_list %}<ul class="mt-2 divide-y divide-base-300">{% for friend in friends_list %}<li class="flex flex-wrap items-center justify-between gap-3 py-4"><div class="flex min-w-0 items-center gap-3"><div class="avatar placeholder"><div class="h-10 w-10 rounded-xl bg-success/15 font-bold text-success"><span>{{ friend[2][:1]|upper }}</span></div></div><span class="break-all font-semibold">{{ friend[2] }}</span></div><form action="{{ url_for('friends') }}" method="post" onsubmit="return confirm('Remove this player from your friends?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="friendship_id" value="{{ friend[0] }}"><button class="btn btn-outline btn-error btn-sm gap-2" type="submit"><i data-lucide="user-round-minus" class="h-4 w-4"></i>Remove</button></form></li>{% endfor %}</ul>{% else %}<div class="empty-state"><i data-lucide="users-round" class="h-7 w-7"></i><p>No friends yet</p><span>Search for players above to connect.</span></div>{% endif %}
+        </div></section>
 
-            {% if search_query %}
-                {% if search_results %}
-                    <ul class="friends-list">
-                        {% for result in search_results %}
-                            <li>
-                                <span>{{ result.username }}</span>
-                                <span class="friend-status">{{ result.status }}</span>
-                                {% if result.status == "None" %}
-                                    <form action="{{ url_for('friends') }}" method="post">
-                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                        <input type="hidden" name="action" value="send">
-                                        <input type="hidden" name="user_id" value="{{ result.id }}">
-                                        <button type="submit">Send Request</button>
-                                    </form>
-                                {% endif %}
-                            </li>
-                        {% endfor %}
-                    </ul>
-                {% else %}
-                    <p>No matching users found.</p>
-                {% endif %}
-            {% endif %}
-        </section>
+        <section class="card border border-base-300 bg-base-200 shadow-lg" aria-labelledby="incoming-title"><div class="card-body p-5 sm:p-6"><div class="flex items-center justify-between gap-3"><div class="flex items-center gap-3"><span class="grid h-10 w-10 place-items-center rounded-xl bg-info/10 text-info"><i data-lucide="user-round-plus" class="h-5 w-5"></i></span><div><h2 id="incoming-title" class="text-lg font-extrabold">Incoming Requests</h2><p class="text-xs text-base-content/60">Players who want to connect</p></div></div><span class="badge badge-ghost">{{ incoming_requests|length }}</span></div>
+            {% if incoming_requests %}<ul class="mt-2 divide-y divide-base-300">{% for request in incoming_requests %}<li class="flex flex-wrap items-center justify-between gap-3 py-4"><div class="flex min-w-0 items-center gap-3"><div class="avatar placeholder"><div class="h-10 w-10 rounded-xl bg-info/15 font-bold text-info"><span>{{ request[2][:1]|upper }}</span></div></div><div><p class="break-all font-semibold">{{ request[2] }}</p><span class="badge badge-warning badge-xs">Pending</span></div></div><div class="flex gap-2"><form action="{{ url_for('friends') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="accept"><input type="hidden" name="request_id" value="{{ request[0] }}"><button class="btn btn-success btn-sm gap-1" type="submit"><i data-lucide="check" class="h-4 w-4"></i>Accept</button></form><form action="{{ url_for('friends') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reject"><input type="hidden" name="request_id" value="{{ request[0] }}"><button class="btn btn-ghost btn-sm gap-1" type="submit"><i data-lucide="x" class="h-4 w-4"></i>Reject</button></form></div></li>{% endfor %}</ul>{% else %}<div class="empty-state"><i data-lucide="inbox" class="h-7 w-7"></i><p>No incoming requests</p><span>New requests will show up here.</span></div>{% endif %}
+        </div></section>
 
-        <section>
-            <h2>Incoming Requests</h2>
-            {% if incoming_requests %}
-                <ul class="friends-list">
-                    {% for request in incoming_requests %}
-                        <li>
-                            <span>{{ request[2] }}</span>
-                            <form action="{{ url_for('friends') }}" method="post">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <input type="hidden" name="action" value="accept">
-                                <input type="hidden" name="request_id" value="{{ request[0] }}">
-                                <button type="submit">Accept</button>
-                            </form>
-                            <form action="{{ url_for('friends') }}" method="post">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <input type="hidden" name="action" value="reject">
-                                <input type="hidden" name="request_id" value="{{ request[0] }}">
-                                <button type="submit">Reject</button>
-                            </form>
-                        </li>
-                    {% endfor %}
-                </ul>
-            {% else %}
-                <p>No incoming pending requests.</p>
-            {% endif %}
-        </section>
-
-        <section>
-            <h2>Outgoing Requests</h2>
-            {% if outgoing_requests %}
-                <ul class="friends-list">
-                    {% for request in outgoing_requests %}
-                        <li>
-                            <span>{{ request[2] }}</span>
-                            <span class="friend-status">Pending</span>
-                        </li>
-                    {% endfor %}
-                </ul>
-            {% else %}
-                <p>No outgoing pending requests.</p>
-            {% endif %}
-        </section>
-
-        <section>
-            <h2>Friends</h2>
-            {% if friends_list %}
-                <ul class="friends-list">
-                    {% for friend in friends_list %}
-                        <li>
-                            <span>{{ friend[2] }}</span>
-                            <form action="{{ url_for('friends') }}" method="post">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <input type="hidden" name="action" value="remove">
-                                <input type="hidden" name="friendship_id" value="{{ friend[0] }}">
-                                <button type="submit">Remove Friend</button>
-                            </form>
-                        </li>
-                    {% endfor %}
-                </ul>
-            {% else %}
-                <p>No accepted friends.</p>
-            {% endif %}
-        </section>
-
-        <p><a href="{{ url_for('dashboard') }}">Back to Dashboard</a></p>
-    </main>
-    <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
-</body>
-</html>
+        <section class="card border border-base-300 bg-base-200 shadow-lg lg:col-span-2" aria-labelledby="outgoing-title"><div class="card-body p-5 sm:p-6"><div class="flex items-center justify-between gap-3"><div class="flex items-center gap-3"><span class="grid h-10 w-10 place-items-center rounded-xl bg-warning/10 text-warning"><i data-lucide="send" class="h-5 w-5"></i></span><div><h2 id="outgoing-title" class="text-lg font-extrabold">Outgoing Requests</h2><p class="text-xs text-base-content/60">Requests awaiting a response</p></div></div><span class="badge badge-ghost">{{ outgoing_requests|length }}</span></div>
+            {% if outgoing_requests %}<ul class="mt-2 grid gap-3 sm:grid-cols-2">{% for request in outgoing_requests %}<li class="flex items-center justify-between gap-3 rounded-xl border border-base-300 bg-base-100 p-4"><span class="break-all font-semibold">{{ request[2] }}</span><span class="badge badge-warning badge-outline shrink-0">Pending</span></li>{% endfor %}</ul>{% else %}<div class="empty-state"><i data-lucide="send" class="h-7 w-7"></i><p>No outgoing requests</p><span>Requests you send will appear here.</span></div>{% endif %}
+        </div></section>
+    </div>
+    <section class="card border border-accent/20 bg-base-200/70" aria-label="CodeCat encouragement"><div class="card-body flex-row items-center gap-4 p-4 sm:p-5"><div class="codecat-mini shrink-0" role="img" aria-label="CodeCat mascot"><span class="codecat-mini-ear codecat-mini-ear-left"></span><span class="codecat-mini-ear codecat-mini-ear-right"></span><span class="codecat-mini-face"><span class="codecat-mini-eye codecat-mini-eye-left"></span><span class="codecat-mini-eye codecat-mini-eye-right"></span><span class="codecat-mini-mouth"></span></span></div><div><p class="text-xs font-bold uppercase tracking-widest text-accent">CODECAT SAYS</p><p class="mt-1 font-semibold">Good teammates start with a friendly hello. Keep growing your circle!</p></div></div></section>
+</main><script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
+</body></html>

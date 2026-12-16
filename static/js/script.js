@@ -62,6 +62,44 @@ function initializeRoomCodeCopy() {
     });
 }
 
+function initializeMindGameForm() {
+    const form = document.getElementById("mindgame-answer-form");
+    if (!form) return;
+    const submit = document.getElementById("mindgame-submit");
+    const status = document.getElementById("mindgame-submit-status");
+    const options = form.querySelectorAll(".mindgame-option");
+    const updateSelection = function () {
+        let selected = false;
+        options.forEach(function (card) {
+            const radio = card.querySelector("input[type=radio]");
+            const active = Boolean(radio && radio.checked);
+            card.classList.toggle("mindgame-option-selected", active);
+            if (active) selected = true;
+        });
+        if (submit) submit.disabled = !selected || form.dataset.processing === "true";
+    };
+    form.addEventListener("change", updateSelection);
+    form.addEventListener("submit", function (event) {
+        if (form.dataset.processing === "true" || !form.querySelector("input[name=option_id]:checked")) {
+            event.preventDefault();
+            return;
+        }
+        form.dataset.processing = "true";
+        if (submit) {
+            submit.disabled = true;
+            submit.innerHTML = '<span class="loading loading-spinner loading-sm"></span>Submitting…';
+        }
+        if (status) status.textContent = "Sending your answer…";
+    });
+    updateSelection();
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializeMindGameForm);
+} else {
+    initializeMindGameForm();
+}
+
 if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initializeRoomCodeCopy);
 } else {

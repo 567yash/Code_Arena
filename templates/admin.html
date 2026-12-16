@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="codearena">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,13 +7,33 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-    <main class="admin-dashboard">
-        <h1>Admin Dashboard</h1>
+<body class="admin-page min-h-screen bg-base-100 text-base-content">
+    <main class="admin-dashboard mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8">
+        <header class="admin-topbar flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-base-300 bg-base-200 p-4 shadow-lg sm:p-5">
+            <div class="flex min-w-0 items-center gap-3"><div class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"><i data-lucide="shield-check" class="h-5 w-5"></i></div><div class="min-w-0"><p class="text-xs font-bold uppercase tracking-[0.18em] text-accent">CODEARENA CONTROL ROOM</p><h1 class="mt-1 truncate text-2xl font-black sm:text-3xl">Admin Dashboard</h1></div></div>
+            <div class="flex flex-wrap items-center gap-3"><span class="badge badge-primary badge-lg gap-2 px-3 py-4"><i data-lucide="user-round-cog" class="h-4 w-4"></i>{{ session.get('username', 'Administrator') }}</span><form action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline btn-error btn-sm gap-2" type="submit"><i data-lucide="log-out" class="h-4 w-4"></i>Logout</button></form></div>
+        </header>
+
+        <div class="admin-shell mt-6">
+            <details class="admin-sidebar card border border-base-300 bg-base-200 shadow-lg" open>
+                <summary class="card-body flex-row items-center gap-3 p-4 font-bold"><i data-lucide="panel-left" class="h-5 w-5 text-primary"></i><span>Management sections</span><span class="ml-auto text-xs font-normal text-base-content/55">Toggle</span></summary>
+                <nav class="menu gap-1 border-t border-base-300 p-3" aria-label="Admin dashboard sections">
+                    <a href="#overview"><i data-lucide="layout-dashboard" class="h-4 w-4"></i>Overview</a>
+                    <a href="#users"><i data-lucide="users-round" class="h-4 w-4"></i>Users</a>
+                    <a href="#learning-levels"><i data-lucide="layers-3" class="h-4 w-4"></i>Levels</a>
+                    <a href="#learning-problems"><i data-lucide="braces" class="h-4 w-4"></i>Problems &amp; test cases</a>
+                    <a href="#brain-games"><i data-lucide="brain" class="h-4 w-4"></i>Brain Games</a>
+                    <a href="#battles"><i data-lucide="swords" class="h-4 w-4"></i>Battles</a>
+                    <a href="#submissions"><i data-lucide="file-code-2" class="h-4 w-4"></i>Submissions</a>
+                    <a href="#achievement-count"><i data-lucide="award" class="h-4 w-4"></i>Achievements</a>
+                    <a href="{{ url_for('dashboard') }}"><i data-lucide="arrow-left" class="h-4 w-4"></i>Player dashboard</a>
+                </nav>
+            </details>
+            <div class="admin-main min-w-0 space-y-8">
 
         {% with messages = get_flashed_messages() %}
             {% if messages %}
-                <ul class="admin-flashes">
+                <ul class="admin-flashes alert alert-info">
                     {% for message in messages %}
                         <li>{{ message }}</li>
                     {% endfor %}
@@ -22,65 +42,38 @@
         {% endwith %}
 
         {% if admin_stats %}
-            <section class="admin-summary" aria-label="CodeArena database summary">
-                <article class="admin-stat-card">
-                    <span>Total registered users</span>
-                    <strong>{{ admin_stats.total_users }}</strong>
-                </article>
-                <article class="admin-stat-card">
-                    <span>Total learning levels</span>
-                    <strong>{{ admin_stats.total_levels }}</strong>
-                </article>
-                <article class="admin-stat-card">
-                    <span>Total coding problems</span>
-                    <strong>{{ admin_stats.total_problems }}</strong>
-                </article>
-                <article class="admin-stat-card">
-                    <span>Total submissions</span>
-                    <strong>{{ admin_stats.total_submissions }}</strong>
-                </article>
-                <article class="admin-stat-card">
-                    <span>Accepted submissions</span>
-                    <strong>{{ admin_stats.accepted_submissions }}</strong>
-                </article>
-                <article class="admin-stat-card">
-                    <span>Total battles</span>
-                    <strong>{{ admin_stats.total_battles }}</strong>
-                </article>
-                <article class="admin-stat-card">
-                    <span>Active battles</span>
-                    <strong>{{ admin_stats.active_battles }}</strong>
-                </article>
-                <article class="admin-stat-card">
-                    <span>Completed battles</span>
-                    <strong>{{ admin_stats.completed_battles }}</strong>
-                </article>
-                <article class="admin-stat-card">
-                    <span>Cancelled battles</span>
-                    <strong>{{ admin_stats.cancelled_battles }}</strong>
-                </article>
-                <article class="admin-stat-card">
-                    <span>Total 1v1 battles</span>
-                    <strong>{{ admin_stats.total_1v1 }}</strong>
-                </article>
-                <article class="admin-stat-card">
-                    <span>Total 2v2 battles</span>
-                    <strong>{{ admin_stats.total_2v2 }}</strong>
-                </article>
-                <article class="admin-stat-card">
-                    <span>Achievement definitions</span>
-                    <strong>{{ admin_stats.achievement_definitions }}</strong>
-                </article>
+            <section id="overview" class="admin-overview" aria-label="CodeArena database summary">
+                <div class="mb-4 flex flex-wrap items-end justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-[0.18em] text-accent">LIVE DATABASE TOTALS</p><h2 class="mt-1 text-xl font-extrabold sm:text-2xl">Platform overview</h2></div><span class="badge badge-outline">Updated from current route data</span></div>
+                <div class="admin-summary">
+                {% for label, value, icon, tone in [
+                    ('Registered users', admin_stats.total_users, 'users-round', 'primary'),
+                    ('Learning levels', admin_stats.total_levels, 'layers-3', 'secondary'),
+                    ('Coding problems', admin_stats.total_problems, 'braces', 'accent'),
+                    ('Submissions', admin_stats.total_submissions, 'file-code-2', 'info'),
+                    ('Accepted submissions', admin_stats.accepted_submissions, 'circle-check', 'success'),
+                    ('All battles', admin_stats.total_battles, 'swords', 'primary'),
+                    ('Active battles', admin_stats.active_battles, 'activity', 'warning'),
+                    ('Completed battles', admin_stats.completed_battles, 'flag', 'success'),
+                    ('Cancelled battles', admin_stats.cancelled_battles, 'circle-x', 'error'),
+                    ('1v1 battles', admin_stats.total_1v1, 'swords', 'secondary'),
+                    ('2v2 battles', admin_stats.total_2v2, 'users-round', 'accent')
+                ] %}
+                <article class="admin-stat-card"><div class="admin-stat-icon" data-tone="{{ tone }}"><i data-lucide="{{ icon }}" class="h-5 w-5"></i></div><span>{{ label }}</span><strong>{{ value|default(0, true) }}</strong></article>
+                {% endfor %}
+                <article id="achievement-count" class="admin-stat-card"><div class="admin-stat-icon" data-tone="warning"><i data-lucide="award" class="h-5 w-5"></i></div><span>Achievement definitions</span><strong>{{ admin_stats.achievement_definitions|default(0, true) }}</strong></article>
+                <article class="admin-stat-card admin-unavailable-card"><div class="admin-stat-icon" data-tone="muted"><i data-lucide="database" class="h-5 w-5"></i></div><span>Total test cases</span><strong>Unavailable</strong><small>Not included in the admin route totals.</small></article>
+                <article class="admin-stat-card admin-success-card"><div class="admin-stat-icon" data-tone="success"><i data-lucide="chart-no-axes-column-increasing" class="h-5 w-5"></i></div><span>Submission success rate</span><strong>{{ submission_success_rate|default(0, true)|round(1) }}%</strong><progress class="progress progress-success mt-2 w-full" value="{{ submission_success_rate|default(0, true) }}" max="100" aria-label="Submission success rate"></progress></article>
+                </div>
             </section>
         {% else %}
-            <p>Admin statistics are unavailable.</p>
+            <section id="overview" class="alert alert-warning"><i data-lucide="triangle-alert" class="h-5 w-5"></i><span>Admin statistics are unavailable.</span></section>
         {% endif %}
 
-        <section class="admin-user-management" aria-label="Registered users">
-            <h2>User Management</h2>
+        <section id="users" class="admin-user-management admin-panel" aria-label="Registered users">
+            <div class="admin-section-heading"><span class="admin-heading-icon"><i data-lucide="users-round" class="h-5 w-5"></i></span><div><p class="admin-eyebrow">ACCOUNT DIRECTORY</p><h2>User Management</h2></div></div>
             <p><strong>Total registered users:</strong> {{ admin_stats.total_users if admin_stats else 0 }}</p>
 
-            <form class="admin-user-filters" method="get" action="{{ url_for('admin') }}">
+            <form class="admin-user-filters admin-filter-card" method="get" action="{{ url_for('admin') }}">
                 <label for="admin-user-search">Search name or username</label>
                 <input id="admin-user-search" type="search" name="search"
                        value="{{ search or '' }}" placeholder="Name or username">
@@ -91,12 +84,12 @@
                     <option value="user" {% if role_filter == "user" %}selected{% endif %}>User</option>
                     <option value="admin" {% if role_filter == "admin" %}selected{% endif %}>Admin</option>
                 </select>
-                <button type="submit">Apply</button>
+                <button class="btn btn-primary gap-2" type="submit"><i data-lucide="list-filter" class="h-4 w-4"></i>Apply filters</button>
             </form>
 
             {% if users %}
                 <div class="admin-user-table-wrap">
-                    <table class="admin-user-table">
+                    <table class="admin-user-table table table-zebra">
                         <thead>
                             <tr>
                                 <th>ID</th>
@@ -120,11 +113,11 @@
                                     <td>{{ user.name }}</td>
                                     <td>{{ user.username }}</td>
                                     <td>{{ user.email }}</td>
-                                    <td>{{ user.role }}</td>
+                                    <td><span class="badge {% if user.role == 'admin' %}badge-primary{% else %}badge-ghost{% endif %}">{{ user.role }}</span></td>
                                     <td>{{ user.created_at or "-" }}</td>
-                                    <td>{% if user.current_level == 0 %}-{% else %}{{ user.current_level }}{% endif %}</td>
-                                    <td>{{ user.total_xp }}</td>
-                                    <td>{{ user.player_rank }}</td>
+                                    <td>{% if user.current_level == 0 %}<span class="text-base-content/45">Not set</span>{% else %}<span class="badge badge-outline">Level {{ user.current_level }}</span>{% endif %}</td>
+                                    <td class="font-mono font-bold">{{ user.total_xp }} XP</td>
+                                    <td><span class="badge badge-secondary badge-outline">{{ user.player_rank }}</span></td>
                                     <td>{{ user.wins }}</td>
                                     <td>{{ user.losses }}</td>
                                     <td>{{ user.draws }}</td>
@@ -140,10 +133,10 @@
             {% endif %}
         </section>
 
-        <section class="admin-content-management" aria-label="Learning content">
-            <h2>Learning Content Management</h2>
+        <section id="learning-levels" class="admin-content-management admin-panel" aria-label="Learning content">
+            <div class="admin-section-heading"><span class="admin-heading-icon"><i data-lucide="library-big" class="h-5 w-5"></i></span><div><p class="admin-eyebrow">CURRICULUM EDITOR</p><h2>Learning Content Management</h2></div></div>
 
-            <form class="admin-content-filters" method="get" action="{{ url_for('admin') }}">
+            <form class="admin-content-filters admin-filter-card" method="get" action="{{ url_for('admin') }}">
                 <label for="admin-problem-search">Search problem title</label>
                 <input id="admin-problem-search" type="search" name="problem_search"
                        value="{{ problem_search or '' }}" placeholder="Problem title">
@@ -172,10 +165,11 @@
             {% if content_levels %}
                 <div class="admin-level-list">
                     {% for level in content_levels %}
+                        {% set level_loop = loop %}
                         <article class="admin-level-card">
                             <header class="admin-level-header">
-                                <h3>Level {{ level.level_number }} - {{ level.title }}</h3>
-                                <span>{{ level.difficulty }}</span>
+                                <div><p class="admin-eyebrow">LEVEL {{ level.level_number }}</p><h3>{{ level.title }}</h3></div>
+                                <span class="badge badge-secondary badge-outline">{{ level.difficulty }}</span>
                             </header>
 
                             <section class="admin-content-block">
@@ -203,8 +197,8 @@
                                 {% endif %}
                             </section>
 
-                            <section class="admin-content-block">
-                                <h4>Coding Problem</h4>
+                            <section class="admin-content-block" {% if level_loop.first %}id="learning-problems"{% endif %}>
+                                <h4><i data-lucide="braces" class="h-4 w-4"></i>Coding Problems &amp; Test Cases</h4>
                                 {% if level.problems %}
                                     {% for problem in level.problems.values() %}
                                         <form class="admin-edit-form"
@@ -233,7 +227,7 @@
                                         </form>
 
                                         <details class="admin-test-cases">
-                                            <summary>Test cases ({{ problem.test_cases|length }})</summary>
+                                            <summary><i data-lucide="list-checks" class="h-4 w-4"></i>Test cases <span class="badge badge-ghost badge-sm">{{ problem.test_cases|length }}</span></summary>
                                             {% if problem.test_cases %}
                                                 {% for test_case in problem.test_cases %}
                                                     <article>
@@ -254,8 +248,8 @@
                                 {% endif %}
                             </section>
 
-                            <section class="admin-content-block">
-                                <h4>Scenario-based Brain Games</h4>
+                            <section class="admin-content-block" {% if level_loop.first %}id="brain-games"{% endif %}>
+                                <h4><i data-lucide="brain" class="h-4 w-4"></i>Scenario-based Brain Games</h4>
                                 {% if level.brain_games %}
                                     {% for game in level.brain_games %}
                                         <article class="admin-brain-game">
@@ -264,8 +258,8 @@
                                             <ul>
                                                 {% for option in game.options %}
                                                     <li>
-                                                        {{ option.option_text }}
-                                                        {% if option.is_correct %}<strong>(Correct answer)</strong>{% endif %}
+                                                {{ option.option_text }}
+                                                {% if option.is_correct %}<strong class="badge badge-success badge-sm ml-2">Correct answer</strong>{% endif %}
                                                     </li>
                                                 {% endfor %}
                                             </ul>
@@ -283,10 +277,10 @@
             {% endif %}
         </section>
 
-        <section class="admin-battle-monitoring" aria-label="Battle monitoring">
-            <h2>Battle Monitoring</h2>
+        <section id="battles" class="admin-battle-monitoring admin-panel" aria-label="Battle monitoring">
+            <div class="admin-section-heading"><span class="admin-heading-icon"><i data-lucide="swords" class="h-5 w-5"></i></span><div><p class="admin-eyebrow">LIVE &amp; RECENT MATCHES</p><h2>Battle Monitoring</h2></div></div>
 
-            <form class="admin-monitoring-filters" method="get" action="{{ url_for('admin') }}">
+            <form class="admin-monitoring-filters admin-filter-card" method="get" action="{{ url_for('admin') }}">
                 <label for="admin-battle-type">Battle type</label>
                 <select id="admin-battle-type" name="battle_type">
                     <option value="all" {% if battle_type == "all" %}selected{% endif %}>All battle types</option>
@@ -306,7 +300,7 @@
 
             {% if battles %}
                 <div class="admin-monitoring-table-wrap">
-                    <table class="admin-monitoring-table">
+                    <table class="admin-monitoring-table table table-zebra">
                         <thead>
                             <tr>
                                 <th>Match ID</th>
@@ -329,7 +323,7 @@
                                     <td>{{ battle.room_code }}</td>
                                     <td>{{ battle.match_type }}</td>
                                     <td>{{ battle.problem_title }}</td>
-                                    <td>{{ battle.status }}</td>
+                                    <td><span class="badge admin-status-badge" data-status="{{ battle.status|lower }}">{{ battle.status }}</span></td>
                                     <td>
                                         {% for participant in battle.participants %}
                                             <div>
@@ -347,7 +341,7 @@
                                     </td>
                                     <td>
                                         {% for participant in battle.participants %}
-                                            <div>{{ participant.username }}: {{ participant.score }}</div>
+                                                <div>{{ participant.username }}: {{ participant.score }} <span class="badge badge-ghost badge-xs">{{ participant.result or 'Pending' }}</span></div>
                                         {% endfor %}
                                         {% if battle.match_type == "2v2" %}
                                             <div><strong>Team A combined:</strong> {{ battle.team_a_score }}</div>
@@ -372,7 +366,7 @@
                                     <td>{{ battle.start_time or "-" }}</td>
                                     <td>{{ battle.end_time or "-" }}</td>
                                     <td>
-                                        {{ battle.winner }}
+                                        <strong>{{ battle.winner }}</strong>
                                         {% if battle.winner_side and battle.winner_side != "Draw" %}
                                             (Side {{ battle.winner_side }})
                                         {% endif %}
@@ -387,8 +381,8 @@
             {% endif %}
         </section>
 
-        <section class="admin-submission-monitoring" aria-label="Submission monitoring">
-            <h2>Submission Monitoring</h2>
+        <section id="submissions" class="admin-submission-monitoring admin-panel" aria-label="Submission monitoring">
+            <div class="admin-section-heading"><span class="admin-heading-icon"><i data-lucide="file-code-2" class="h-5 w-5"></i></span><div><p class="admin-eyebrow">JUDGE ACTIVITY</p><h2>Submission Monitoring</h2></div></div>
 
             <div class="admin-submission-summary" aria-label="Submission summary">
                 <article class="admin-stat-card">
@@ -405,7 +399,7 @@
                 </article>
             </div>
 
-            <form class="admin-monitoring-filters" method="get" action="{{ url_for('admin') }}">
+            <form class="admin-monitoring-filters admin-filter-card" method="get" action="{{ url_for('admin') }}">
                 <label for="admin-submission-username">Username</label>
                 <input id="admin-submission-username" type="search" name="submission_username"
                        value="{{ submission_username or '' }}" placeholder="Username">
@@ -429,7 +423,7 @@
 
             {% if submissions %}
                 <div class="admin-monitoring-table-wrap">
-                    <table class="admin-monitoring-table admin-submission-table">
+                    <table class="admin-monitoring-table admin-submission-table table table-zebra">
                         <thead>
                             <tr>
                                 <th>Username</th>
@@ -450,14 +444,14 @@
                                     <td>{{ submission.problem_title }}</td>
                                     <td>{{ submission.submission_type }}</td>
                                     <td>{{ submission.attempt_number }}</td>
-                                    <td>{{ submission.status }}</td>
-                                    <td>{{ submission.passed_test_cases }} / {{ submission.total_test_cases }}</td>
+                                    <td><span class="badge admin-status-badge" data-status="{{ submission.status|lower }}">{{ submission.status }}</span></td>
+                                    <td><span class="font-mono font-bold">{{ submission.passed_test_cases }} / {{ submission.total_test_cases }}</span><progress class="progress progress-success mt-1 w-24" value="{{ submission.passed_test_cases }}" max="{{ submission.total_test_cases or 1 }}" aria-label="Passed test cases"></progress></td>
                                     <td>{{ submission.points }}</td>
                                     <td>{{ submission.submitted_at or "-" }}</td>
                                     <td>
                                         <details class="admin-submission-code">
                                             <summary>View submitted code</summary>
-                                            <pre><code>{{ submission.code }}</code></pre>
+                                            <pre class="admin-readonly-code" aria-label="Read-only submitted code"><code>{{ submission.code }}</code></pre>
                                         </details>
                                     </td>
                                 </tr>
@@ -470,13 +464,8 @@
             {% endif %}
         </section>
 
-        <nav class="admin-navigation">
-            <a href="{{ url_for('dashboard') }}">Dashboard</a>
-        </nav>
-        <form action="{{ url_for('logout') }}" method="post">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit">Logout</button>
-        </form>
+            </div>
+        </div>
     </main>
     <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
 </body>

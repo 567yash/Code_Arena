@@ -1,50 +1,59 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="codearena">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Programming Challenge - CodeArena</title>
+    <title>Brain Challenge - CodeArena</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-    <main class="mindgame-page">
-        <h1>Programming Challenge</h1>
+<body class="min-h-screen bg-base-100 text-base-content">
+    <main class="mindgame-page mx-auto w-full max-w-4xl space-y-6 px-4 py-8 sm:px-6">
+        <header class="flex flex-wrap items-center justify-between gap-3">
+            <div><p class="text-xs font-bold uppercase tracking-[0.2em] text-accent">BRAIN GAME BONUS ROUND</p><h1 class="mt-2 text-3xl font-black sm:text-4xl">Brain Challenge</h1><p class="mt-2 text-base-content/60">Take a short strategy break, then get back to your code.</p></div>
+            <a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('coding', level_id=session.get('mind_game_level_id')) if session.get('mind_game_level_id') else url_for('levels') }}"><i data-lucide="arrow-left" class="h-4 w-4"></i>Continue Coding</a>
+        </header>
 
         {% with messages = get_flashed_messages() %}
-            {% if messages %}
-                <ul>
-                    {% for message in messages %}
-                        <li>{{ message }}</li>
-                    {% endfor %}
-                </ul>
-            {% endif %}
+            {% if messages %}<div role="status" class="alert alert-info mindgame-message"><i data-lucide="message-circle" class="h-5 w-5"></i><div>{% for message in messages %}<p>{{ message }}</p>{% endfor %}<p class="mt-1 text-sm">You’ve got this. Read carefully and trust your reasoning!</p></div></div>{% endif %}
         {% endwith %}
 
+        <section class="card border border-primary/30 bg-gradient-to-br from-primary/15 via-base-200 to-accent/10 shadow-xl" aria-label="Challenge rewards">
+            <div class="card-body grid gap-4 sm:grid-cols-[1fr_auto] sm:items-center">
+                <div><p class="text-xs font-bold uppercase tracking-widest text-accent">OPTIONAL BONUS</p><h2 class="mt-1 text-xl font-extrabold">Solve the scenario to earn a boost</h2><p class="mt-1 text-sm text-base-content/60">A correct answer rewards bonus time and challenge points.</p></div>
+                <div class="flex flex-wrap gap-2"><span class="badge badge-primary badge-lg gap-1"><i data-lucide="timer" class="h-4 w-4"></i>+10 seconds</span><span class="badge badge-accent badge-lg gap-1"><i data-lucide="sparkles" class="h-4 w-4"></i>+10 points</span></div>
+            </div>
+        </section>
+
         {% if assignment %}
-            <p>{{ assignment[4] }}</p>
-
-            <form action="{{ url_for('mindgame') }}" method="post">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="attempt_id" value="{{ assignment[0] }}">
-
-                {% for option in options %}
-                    <div>
-                        <input type="radio"
-                               id="option_{{ option[0] }}"
-                               name="option_id"
-                               value="{{ option[0] }}"
-                               required>
-                        <label for="option_{{ option[0] }}">{{ option[1] }}</label>
-                    </div>
-                {% endfor %}
-
-                <button type="submit">Submit Answer</button>
-            </form>
+            <section class="card border border-base-300 bg-base-200 shadow-xl">
+                <div class="card-body gap-5 p-5 sm:p-8">
+                    <div class="flex items-center gap-3"><span class="grid h-11 w-11 place-items-center rounded-xl bg-accent/15 text-accent"><i data-lucide="brain-circuit" class="h-6 w-6"></i></span><div><p class="text-xs font-bold uppercase tracking-widest text-base-content/50">SCENARIO QUESTION</p><h2 class="text-xl font-extrabold">Think it through</h2></div></div>
+                    <p class="rounded-xl border border-base-300 bg-base-100 p-4 text-base leading-7 sm:p-5">{{ assignment[4] }}</p>
+                    <form id="mindgame-answer-form" action="{{ url_for('mindgame') }}" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="attempt_id" value="{{ assignment[0] }}">
+                        <fieldset><legend class="mb-3 text-sm font-bold text-base-content/75">Choose one answer</legend>
+                            <div class="grid gap-3">
+                                {% for option in options %}
+                                    <label class="mindgame-option card cursor-pointer border border-base-300 bg-base-100 transition hover:-translate-y-0.5 hover:border-accent/60 hover:shadow-lg focus-within:border-accent">
+                                        <div class="card-body flex-row items-center gap-3 p-4"><input class="radio radio-primary mindgame-radio" type="radio" id="option_{{ option[0] }}" name="option_id" value="{{ option[0] }}" required><span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-base-300 text-sm font-bold text-base-content/70">{{ loop.index }}</span><span class="font-medium leading-relaxed">{{ option[1] }}</span><i data-lucide="check" class="mindgame-check ml-auto h-5 w-5 text-success" aria-hidden="true"></i></div>
+                                    </label>
+                                {% endfor %}
+                            </div>
+                        </fieldset>
+                        <div class="mt-5 flex flex-wrap items-center justify-between gap-3"><p class="text-xs text-base-content/50">One answer per challenge. Your code remains saved on the coding page.</p><button id="mindgame-submit" class="btn btn-primary gap-2" type="submit" disabled><i data-lucide="send" class="h-4 w-4"></i>Submit Answer</button></div>
+                        <p id="mindgame-submit-status" class="mt-2 text-sm text-base-content/60" aria-live="polite"></p>
+                    </form>
+                </div>
+            </section>
         {% else %}
-            <p>No programming challenge is available.</p>
+            <div class="alert alert-info"><i data-lucide="info" class="h-5 w-5"></i><span>No programming challenge is available.</span></div>
         {% endif %}
+
+        <section class="mindgame-cat card border border-base-300 bg-base-200/70" aria-label="CodeCat encouragement"><div class="card-body flex-row items-center gap-4"><div class="codecat-mini" role="img" aria-label="CodeCat mascot"><span class="codecat-mini-ear codecat-mini-ear-left"></span><span class="codecat-mini-ear codecat-mini-ear-right"></span><span class="codecat-mini-face"><span class="codecat-mini-eye codecat-mini-eye-left"></span><span class="codecat-mini-eye codecat-mini-eye-right"></span><span class="codecat-mini-mouth"></span></span></div><div><p class="text-xs font-bold uppercase tracking-widest text-accent">CODECAT CHEERS YOU ON</p><p class="mt-1 font-semibold">Every good solution starts with a curious question. You’re doing great!</p></div></div></section>
+        <nav><a class="btn btn-ghost btn-sm gap-2" href="{{ url_for('dashboard') }}"><i data-lucide="layout-dashboard" class="h-4 w-4"></i>Dashboard</a></nav>
     </main>
+    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
     <script src="{{ url_for('static', filename='js/lucide.js') }}"></script>
 </body>
 </html>
