@@ -1283,6 +1283,16 @@ form {
     animation: arena-page-enter 420ms ease-out both;
 }
 
+.game-dashboard button,
+.game-dashboard .btn {
+    transition: box-shadow 180ms ease;
+}
+
+.game-dashboard button:hover:not(:disabled),
+.game-dashboard .btn:hover:not(:disabled) {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
 @keyframes arena-page-enter {
     from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: translateY(0); }
